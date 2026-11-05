@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f56b3">
+<title>WMS Posiciones</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand">
+      <h1>WMS Posiciones</h1>
+      <div class="sub">Bodega · Rack · Posición · Altura</div>
+    </div>
+    <div class="who">
+      <span id="mode-badge" class="badge"></span>
+      <button class="btn small ghost" id="user-btn" type="button"></button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <!-- LOGIN (solo modo en línea) -->
+  <section id="v-login" class="view" hidden>
+    <form class="panel narrow" id="login-form">
+      <h2>Iniciar sesión</h2>
+      <div class="field"><label for="l-email">Correo</label><input id="l-email" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="l-pass">Contraseña</label><input id="l-pass" type="password" autocomplete="current-password" required></div>
+      <div id="l-msg" class="note err" hidden></div>
+      <button class="btn primary" type="submit">Entrar</button>
+      <p class="hint">Los usuarios los crea el administrador en Supabase → Authentication → Users.</p>
+    </form>
+  </section>
+
+  <nav class="tabs" id="tabs" role="tablist">
+    <button role="tab" data-view="buscar">Buscar</button>
+    <button role="tab" data-view="ingresar">Ingresar</button>
+    <button role="tab" data-view="mover">Mover</button>
+    <button role="tab" data-view="mapa">Mapa</button>
+    <button role="tab" data-view="ubicaciones">Ubicaciones</button>
+    <button role="tab" data-view="historial">Historial</button>
+    <button role="tab" data-view="importar">Importar / Exportar</button>
+  </nav>
+
+  <main>
+    <!-- BUSCAR -->
+    <section id="v-buscar" class="view">
+      <div class="stats" id="stats"></div>
+      <div class="search">
+        <input id="b-q" type="search" placeholder="Código de producto o de ubicación" autocomplete="off" aria-label="Buscar">
+        <button class="btn primary" id="b-scan" type="button">Escanear</button>
+      </div>
+      <p class="hint">Escanea la etiqueta de una ubicación para ver qué hay, o el código de un producto para ver dónde está. Funciona con la cámara o con una pistola lectora.</p>
+      <div id="b-out" class="stack"></div>
+    </section>
+
+    <!-- INGRESAR -->
+    <section id="v-ingresar" class="view">
+      <form class="panel" id="in-form" novalidate>
+        <h2>Ingresar producto a una ubicación</h2>
+        <fieldset class="loc-fields">
+          <legend>Ubicación <button class="btn small" type="button" data-scan-loc="in">Escanear ubicación</button></legend>
+          <div class="grid-form">
+            <div class="field"><label for="in-bodega">Bodega</label><input id="in-bodega" list="dl-bodega" placeholder="BOD.2" autocomplete="off"></div>
+            <div class="field"><label for="in-rack">Rack</label><input id="in-rack" inputmode="numeric" autocomplete="off"></div>
+            <div class="field"><label for="in-posicion">Posición</label><input id="in-posicion" autocomplete="off" placeholder="A … Ñ … O"></div>
+            <div class="field"><label for="in-altura">Altura</label><input id="in-altura" inputmode="numeric" autocomplete="off"></div>
+          </div>
+        </fieldset>
+        <div class="grid-form">
+          <div class="field"><label for="in-codigo">Código</label>
+            <div class="inline"><input id="in-codigo" autocomplete="off"><button class="btn small" type="button" data-scan-into="in-codigo">Escanear</button></div></div>
+          <div class="field"><label for="in-color">Color</label><input id="in-color" list="dl-color" autocomplete="off"></div>
+          <div class="field"><label for="in-talla">Talla</label><input id="in-talla" list="dl-talla" autocomplete="off"></div>
+          <div class="field"><label for="in-cajas">Cajas</label><input id="in-cajas" type="number" min="0" inputmode="numeric"></div>
+          <div class="field"><label for="in-unidades">Unidades</label><input id="in-unidades" type="number" min="0" inputmode="numeric"></div>
+          <div class="field wide"><label for="in-nota">Nota</label><input id="in-nota" placeholder="ej. caja MIX: talla 8 ×5, talla 10 ×6" autocomplete="off"></div>
+        </div>
+        <div id="in-msg" class="note" hidden></div>
+        <div class="row"><button class="btn primary" type="submit">Guardar ingreso</button></div>
+        <p class="hint">Si el mismo producto (código, color y talla) ya está en esa ubicación, se suman las cantidades. Si la ubicación no existe, se crea.</p>
+      </form>
+    </section>
+
+    <!-- MOVER -->
+    <section id="v-mover" class="view">
+      <div class="panel">
+        <h2>Mover producto</h2>
+        <div class="step"><span class="step-n">1</span><div class="step-b">
+          <strong>¿Qué vas a mover?</strong>
+          <div class="search">
+            <input id="mv-q" type="search" placeholder="Código de producto o ubicación de origen" autocomplete="off" aria-label="Producto a mover">
+            <button class="btn" id="mv-scan" type="button">Escanear</button>
+          </div>
+          <div id="mv-list" class="stack"></div>
+          <div id="mv-sel"></div>
+        </div></div>
+        <form id="mv-form" novalidate class="stack">
+          <div class="step"><span class="step-n">2</span><div class="step-b">
+            <strong>¿A dónde?</strong> <button class="btn small" type="button" data-scan-loc="mv">Escanear destino</button>
+            <div class="grid-form">
+              <div class="field"><label for="mv-bodega">Bodega</label><input id="mv-bodega" list="dl-bodega" autocomplete="off"></div>
+              <div class="field"><label for="mv-rack">Rack</label><input id="mv-rack" inputmode="numeric" autocomplete="off"></div>
+              <div class="field"><label for="mv-posicion">Posición</label><input id="mv-posicion" autocomplete="off"></div>
+              <div class="field"><label for="mv-altura">Altura</label><input id="mv-altura" inputmode="numeric" autocomplete="off"></div>
+            </div>
+          </div></div>
+          <div class="step"><span class="step-n">3</span><div class="step-b">
+            <strong>¿Cuánto?</strong> <span class="hint">Déjalo vacío para mover todo.</span>
+            <div class="grid-form">
+              <div class="field"><label for="mv-cajas">Cajas</label><input id="mv-cajas" type="number" min="0" inputmode="numeric"></div>
+              <div class="field"><label for="mv-unidades">Unidades</label><input id="mv-unidades" type="number" min="0" inputmode="numeric"></div>
+            </div>
+          </div></div>
+          <div id="mv-msg" class="note" hidden></div>
+          <div class="row"><button class="btn primary" type="submit" id="mv-go" disabled>Confirmar movimiento</button></div>
+        </form>
+      </div>
+    </section>
+
+    <!-- MAPA -->
+    <section id="v-mapa" class="view">
+      <div class="mapctl">
+        <div class="field"><label for="m-bod">Bodega</label><select id="m-bod"></select></div>
+        <div class="field"><label for="m-rack">Rack</label><select id="m-rack"></select></div>
+        <button class="btn" id="m-labels" type="button">Imprimir etiquetas de este rack</button>
+      </div>
+      <p class="hint">Cada columna es una posición y cada piso una altura. Toca una celda para ver o ingresar productos.</p>
+      <div class="rackwrap"><div class="rack" id="rack"></div></div>
+      <div id="m-loc" class="stack"></div>
+    </section>
+
+    <!-- UBICACIONES -->
+    <section id="v-ubicaciones" class="view">
+      <form class="panel" id="u-form" novalidate>
+        <h2>Crear ubicaciones de un rack</h2>
+        <div class="grid-form">
+          <div class="field"><label for="u-bodega">Bodega</label><input id="u-bodega" list="dl-bodega" placeholder="BOD.2" autocomplete="off"></div>
+          <div class="field"><label for="u-rack">Rack</label><input id="u-rack" inputmode="numeric" autocomplete="off" required></div>
+          <div class="field"><label for="u-desde">Posición desde</label><input id="u-desde" value="A" autocomplete="off" maxlength="2"></div>
+          <div class="field"><label for="u-hasta">Posición hasta</label><input id="u-hasta" value="E" autocomplete="off" maxlength="2"></div>
+          <div class="field"><label for="u-alturas">Alturas</label><input id="u-alturas" type="number" min="1" max="20" value="4" inputmode="numeric"></div>
+        </div>
+        <div id="u-prev" class="hint"></div>
+        <div id="u-msg" class="note" hidden></div>
+        <div class="row"><button class="btn primary" type="submit">Crear ubicaciones</button></div>
+      </form>
+      <h2 class="sec">Racks registrados</h2>
+      <div id="u-list" class="stack"></div>
+    </section>
+
+    <!-- HISTORIAL -->
+    <section id="v-historial" class="view">
+      <div class="search"><input id="h-q" type="search" placeholder="Filtrar por código, ubicación, usuario o tipo" autocomplete="off" aria-label="Filtrar historial"></div>
+      <div class="tablewrap"><table class="tbl" id="h-tbl"></table></div>
+      <p class="hint" id="h-foot"></p>
+    </section>
+
+    <!-- IMPORTAR / EXPORTAR -->
+    <section id="v-importar" class="view">
+      <div class="panel">
+        <h2>Importar el Excel de posiciones</h2>
+        <p class="sub">Se leen las columnas CODIGO, COLOR, TALLA, RACK, POSICION y ALTURA, y si existen BODEGA, CAJAS y UNIDADES. Las filas sin código se omiten, las repetidas no se duplican y las ubicaciones que falten se crean.</p>
+        <div class="grid-form">
+          <div class="field"><label for="i-file">Archivo (.xlsx, .xls, .csv)</label><input id="i-file" type="file" accept=".xlsx,.xls,.csv"></div>
+          <div class="field"><label for="i-sheet">Hoja</label><select id="i-sheet" disabled></select></div>
+          <div class="field"><label for="i-bod">Bodega para filas sin bodega</label><input id="i-bod" list="dl-bodega" placeholder="BOD.2"></div>
+        </div>
+        <details>
+          <summary>O pegar celdas copiadas del Excel</summary>
+          <div class="field"><label for="i-paste">Celdas con encabezados</label><textarea id="i-paste" rows="5"></textarea></div>
+          <button class="btn small" id="i-paste-go" type="button">Leer celdas pegadas</button>
+        </details>
+        <div id="i-msg" class="note" hidden></div>
+        <div class="tablewrap" id="i-prev"></div>
+        <div class="row"><button class="btn primary" id="i-go" type="button" disabled>Importar</button></div>
+      </div>
+      <div class="panel">
+        <h2>Exportar</h2>
+        <p class="sub">Descarga un Excel con todas las posiciones y el historial de movimientos.</p>
+        <div class="row"><button class="btn" id="x-go" type="button">Descargar Excel</button></div>
+      </div>
+    </section>
+  </main>
+
+  <datalist id="dl-bodega"></datalist><datalist id="dl-color"></datalist><datalist id="dl-talla"></datalist>
+</div>
+
+<!-- Diálogo genérico -->
+<dialog id="dlg"><form method="dialog" id="dlg-form" novalidate></form></dialog>
+
+<!-- Escáner -->
+<dialog id="scan">
+  <div class="scan-box">
+    <h2 id="scan-title">Escanear</h2>
+    <div id="reader"></div>
+    <div id="scan-err" class="note err" hidden></div>
+    <form id="scan-manual" class="inline" novalidate>
+      <input id="scan-text" placeholder="o escribe / usa la pistola lectora" autocomplete="off" aria-label="Código">
+      <button class="btn primary small" type="submit">OK</button>
+    </form>
+    <button class="btn" id="scan-cancel" type="button">Cancelar</button>
+  </div>
+</dialog>
+
+<!-- Área de impresión de etiquetas -->
+<div id="print-area" aria-hidden="true"></div>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="vendor/html5-qrcode.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="js/config.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
