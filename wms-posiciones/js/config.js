@@ -27,26 +27,33 @@ window.WMS_CONFIG = {
   //   rot 270: avanzan hacia el fondo y el frente mira a la izquierda; rot 180: contra el muro del fondo.
   PLANOS: {
     "BOD.1": {
-      // Según el croquis del 27-11 (visto desde arriba: el acceso y la oficina quedan arriba).
-      // Medidas estimadas por proporción: ajustar con "Editar plano" cuando se midan.
-      // Números de rack PROPUESTOS (por confirmar): cada pasillo queda entre dos números seguidos,
-      // así el letrero "B1 5-6" corresponde al pasillo entre los racks 5 y 6.
+      // Según el croquis del 27-11, revisado con las fotos (visto desde arriba: acceso y oficina arriba).
+      //  · Foto portón + foto rack muro izquierdo: la A del rack largo está junto al acceso; termina en Q.
+      //  · Foto esquina inferior izquierda: puerta de salida con el letrero "B1 7" en el muro de ladrillo.
+      //  · Foto rack del muro de abajo: la A está en el extremo izquierdo, junto a la salida → rack 7
+      //    (coincide con la caja marcada "B1 7D2").
+      //  · Letrero "B1 5-6" en la abertura del muro derecho: los racks 5 y 6 están en la sala anexa.
+      //  · Rack bajo las ventanas de la oficina con el número 1.
+      //  · Zócalo de ladrillo en el muro de abajo y el derecho; el resto es plancha metálica.
+      // POR CONFIRMAR: número del rack del muro izquierdo, numeración de los 3 racks dobles y medidas.
       ancho: 21, largo: 29, alto: 10,
+      ladrillo: ["frente", "derecho"],
       medidas: { ancho: 1.35, alto: 1.7, fondo: 1.1, porVano: 2 },
       racks: {
-        "1": { x: 20.8, z: 8.7, rot: 180, invertir: true },  // bajo la oficina
-        "2": { x: 12.7, z: 12.0, rot: 0 },                   // par doble 1
-        "3": { x: 20.8, z: 14.2, rot: 180, invertir: true },
-        "4": { x: 12.7, z: 17.3, rot: 0 },                   // par doble 2
-        "5": { x: 20.8, z: 19.5, rot: 180, invertir: true },
-        "6": { x: 12.7, z: 22.6, rot: 0 },                   // par doble 3
-        "7": { x: 20.8, z: 24.8, rot: 180, invertir: true },
-        "8": { x: 3.6, z: 27.7, rot: 0, invertir: true },    // muro de abajo, A en el extremo derecho
-        "9": { x: 1.3, z: 1.8, rot: 90 },                    // muro izquierdo, A junto al acceso
+        "1": { x: 20.8, z: 8.7, rot: 180, invertir: true },     // bajo la oficina, A hacia el centro
+        "2": { x: 12.7, z: 11.6, rot: 0, doble: true },         // racks dobles: cara de arriba A–F, cara de abajo G–L
+        "3": { x: 12.7, z: 16.9, rot: 0, doble: true },
+        "4": { x: 12.7, z: 22.2, rot: 0, doble: true },
+        "7": { x: 3.4, z: 27.7, rot: 0 },                       // muro de abajo, A junto a la salida
+        "8": { x: 1.3, z: 1.8, rot: 90 },                       // muro izquierdo, A junto al acceso (número por confirmar)
       },
       elementos: [
-        { tipo: "oficina", x: 10.4, z: 0, w: 10.6, d: 7.4, alto: 7, nombre: "Oficina" },
+        { tipo: "oficina", x: 10.4, z: 0, w: 10.6, d: 7.4, alto: 7, puertas: 3, nombre: "Oficina" },
         { tipo: "porton", muro: "fondo", desde: 3.4, ancho: 5, alto: 5.5, nombre: "Acceso bodega" },
+        { tipo: "puerta", muro: "frente", desde: 1.6, ancho: 1.2, alto: 2.3, nombre: "Salida · B1 7" },
+        { tipo: "abertura", muro: "derecho", desde: 25.3, ancho: 2.2, alto: 4.5, nombre: "Sala anexa · B1 5-6" },
+        { tipo: "paso", vertical: true, x: 10.9, z: 9.2, w: 1.3, d: 16.5 },
+        { tipo: "zona", x: 3.6, z: 11, w: 6, d: 13, nombre: "Pallets en piso" },
       ],
     },
   },

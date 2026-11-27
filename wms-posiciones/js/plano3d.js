@@ -93,29 +93,32 @@
       for (const r of racks) {
         const grp = new T.Group(); grp.position.set(r.x, 0, r.z); grp.rotation.y = -r.rot * Math.PI / 180;
         const nb = Math.max(1, r.bays.length), nl = Math.max(1, r.levels.length);
-        const W = nb * r.ancho, H = nl * r.alto + 0.25, D = r.fondo;
+        // Rack doble (espalda con espalda): la primera mitad de las letras va en la cara de adelante
+        // y la segunda mitad en la de atrás, ambas empezando en el mismo extremo.
+        const dbl = !!r.doble, NB = dbl ? Math.ceil(nb / 2) : nb, D = r.fondo, gap = 0.12;
+        const rowsZ = dbl ? [0, D + gap] : [0], DT = dbl ? 2 * D + gap : D;
+        const W = NB * r.ancho, H = nl * r.alto + 0.25;
         const rd = { rackId: r.id };
-        // parantes
+        const place = (i) => { const j = r.invertir ? nb - 1 - i : i; return !dbl || j < NB ? { k: r.invertir && dbl ? j - (nb - NB) : j, z0: 0, front: true } : { k: j - NB, z0: D + gap, front: false }; };
         // parantes: cada "porVano" posiciones (2 pallets por vano → un marco cada 2 letras)
         const pv = Math.max(1, r.porVano || 1);
-        for (let k = 0; k <= nb; k++) if (k % pv === 0 || k === nb) for (const z of [0, D]) bar(M.upright, 0.09, H, 0.09, k * r.ancho, H / 2, z, grp, rd);
-        // largueros (vigas) y bandejas por nivel
-        for (let l = 1; l <= nl; l++) {
-          const y = l === 1 ? 0.12 : (l - 1) * r.alto;
-          for (let k = 0; k < nb; k++) {
-            const cx = k * r.ancho + r.ancho / 2;
-            for (const z of [0.02, D - 0.02]) bar(M.beam, r.ancho - (pv > 1 ? 0 : 0.08), 0.11, 0.05, cx, y, z, grp, rd);
-            if (l > 1) bar(M.deck, r.ancho - 0.1, 0.02, D - 0.06, cx, y + 0.055, D / 2, grp);
+        for (const z0 of rowsZ) {
+          for (let k = 0; k <= NB; k++) if (k % pv === 0 || k === NB) for (const z of [z0, z0 + D]) bar(M.upright, 0.09, H, 0.09, k * r.ancho, H / 2, z, grp, rd);
+          // largueros (vigas) y bandejas por nivel
+          for (let l = 1; l <= nl + 1; l++) {
+            const y = l === 1 ? 0.12 : (l - 1) * r.alto;
+            for (let k = 0; k < NB; k++) {
+              const cx = k * r.ancho + r.ancho / 2;
+              for (const z of [z0 + 0.02, z0 + D - 0.02]) bar(M.beam, r.ancho - (pv > 1 ? 0 : 0.08), 0.11, 0.05, cx, y, z, grp, rd);
+              if (l > 1 && l <= nl) bar(M.deck, r.ancho - 0.1, 0.02, D - 0.06, cx, y + 0.055, z0 + D / 2, grp);
+            }
           }
         }
-        for (let k = 0; k < nb; k++) for (const z of [0.02, D - 0.02]) bar(M.beam, r.ancho - 0.08, 0.11, 0.05, k * r.ancho + r.ancho / 2, nl * r.alto, z, grp, rd);
-        // contenido de cada celda
-        // "invertir": la posición A queda en el otro extremo del rack.
-        const bayAt = (i) => (r.invertir ? nb - 1 - i : i);
-        const bi = new Map(r.bays.map((b, i) => [b, bayAt(i)])), li = new Map(r.levels.map((a, i) => [a, i]));
+        // contenido de cada celda ("invertir": la posición A queda en el otro extremo del rack)
+        const bi = new Map(r.bays.map((b, i) => [b, place(i)])), li = new Map(r.levels.map((a, i) => [a, i]));
         for (const c of r.cells) {
-          const k = bi.get(c.pos), l = li.get(c.alt); if (k == null || l == null) continue;
-          const cx = k * r.ancho + r.ancho / 2, y0 = l === 0 ? 0 : l * r.alto + 0.07, cz = D / 2;
+          const pp = bi.get(c.pos), l = li.get(c.alt); if (pp == null || l == null) continue;
+          const cx = pp.k * r.ancho + r.ancho / 2, y0 = l === 0 ? 0 : l * r.alto + 0.07, cz = pp.z0 + D / 2;
           const data = { locId: c.locId, rackId: r.id };
           if (c.count > 0) {
             bar(M.pallet, r.ancho * 0.82, 0.12, D * 0.86, cx, y0 + 0.06, cz, grp);
@@ -129,8 +132,8 @@
           }
         }
         // rótulos
-        const lab = textSprite(r.label, { height: 0.42 * LS }); lab.position.set(env ? Math.min(W / 2, r.ancho * 1.2) : W / 2, H + 0.45 * LS, D / 2); grp.add(lab);
-        r.bays.forEach((b, i) => { const k = bayAt(i); const s = textSprite(b, { height: 0.3 * Math.min(LS, 1.8), bg: "#1f56b3", fg: "#ffffff" }); s.position.set(k * r.ancho + r.ancho / 2, 0.32 * Math.min(LS, 1.8), -0.3); grp.add(s); });
+        const lab = textSprite(r.label, { height: 0.42 * LS }); lab.position.set(env ? Math.min(W / 2, r.ancho * 1.2) : W / 2, H + 0.45 * LS, DT / 2); grp.add(lab);
+        r.bays.forEach((b, i) => { const pp = place(i); const s = textSprite(b, { height: 0.3 * Math.min(LS, 1.8), bg: "#1f56b3", fg: "#ffffff" }); s.position.set(pp.k * r.ancho + r.ancho / 2, 0.32 * Math.min(LS, 1.8), pp.front ? -0.3 : DT + 0.3); grp.add(s); });
         r.levels.forEach((a, l) => { const s = textSprite(String(a), { height: 0.26, bg: "#ffffff", fg: "#1f56b3" }); s.position.set(-0.3, l === 0 ? 0.3 : l * r.alto + 0.3, 0); grp.add(s); });
         world.add(grp); rackGroups.set(r.id, grp);
         grp.updateMatrixWorld(true); bb.expandByObject(grp);
@@ -171,6 +174,7 @@
       };
       for (const [k, [cx, cz, ry, len]] of Object.entries(muros)) {
         const wall = new T.Mesh(new T.PlaneGeometry(len, H), wallMat); wall.rotation.y = ry; wall.position.set(cx, H / 2, cz); wall.receiveShadow = true; env3.add(wall);
+        if (env.ladrillo && !env.ladrillo.includes(k)) continue;
         const z = new T.Mesh(new T.PlaneGeometry(len, 1.8), brick); z.rotation.y = ry; z.position.set(cx + (k === "izquierdo" ? 0.01 : k === "derecho" ? -0.01 : 0), 0.9, cz + (k === "fondo" ? 0.01 : k === "frente" ? -0.01 : 0)); env3.add(z);
       }
       for (const e of env.elementos || []) {
@@ -185,15 +189,27 @@
           const m = new T.Mesh(G.unit, new T.MeshStandardMaterial({ color: dark() ? 0x4a505a : 0xf4f4f1, roughness: 0.8 }));
           m.scale.set(e.w, h, e.d); m.position.set(e.x + e.w / 2, h / 2, e.z + e.d / 2); m.castShadow = true; m.receiveShadow = true; env3.add(m);
           const win = new T.MeshStandardMaterial({ color: 0x7d93ad, roughness: 0.2, metalness: 0.3 });
-          for (let f = 0; f < Math.max(1, Math.round(h / 3)); f++) for (let i = 0; i < Math.floor(e.w / 2.2); i++) {
-            const g = new T.Mesh(G.unit, win); g.scale.set(1.3, 0.9, 0.04); g.position.set(e.x + 1.2 + i * 2.2, f * 3 + 1.9, e.z + e.d / 2 < L / 2 ? e.z + e.d + 0.01 : e.z - 0.01); env3.add(g);
+          const pisos = Math.max(1, Math.round(h / 3));
+          const fz = e.z + e.d / 2 < L / 2 ? e.z + e.d + 0.02 : e.z - 0.02, fx = e.x + e.w / 2 < W / 2 ? e.x + e.w + 0.02 : e.x - 0.02;
+          for (let f = 0; f < pisos; f++) {
+            for (let i = 0; i < Math.floor(e.w / 2.2); i++) { const g = new T.Mesh(G.unit, win); g.scale.set(1.3, 0.9, 0.04); g.position.set(e.x + 1.2 + i * 2.2, f * 3 + 1.9, fz); env3.add(g); }
+            for (let i = 0; i < Math.floor(e.d / 2.2); i++) { const g = new T.Mesh(G.unit, win); g.scale.set(0.04, 0.9, 1.3); g.position.set(fx, f * 3 + 1.9, e.z + 1.2 + i * 2.2); env3.add(g); }
           }
+          // puertas en la fachada hacia el interior
+          const door = new T.MeshStandardMaterial({ color: 0x6b7280 });
+          for (let i = 0; i < (e.puertas || 0); i++) { const g = new T.Mesh(G.unit, door); g.scale.set(0.05, 2.1, 0.95); g.position.set(fx, 1.05, e.z + 1.5 + i * 1.8); env3.add(g); }
           const s = textSprite(e.nombre || "Oficinas", { height: 1.1, bg: "#0f1b2d", fg: "#ffffff" }); s.position.set(e.x + e.w / 2, h + 0.6, e.z + e.d / 2); env3.add(s);
         } else if (e.tipo === "abertura") {
           onWall(e.muro, e.desde, e.ancho, e.alto, new T.MeshBasicMaterial({ color: 0x2b3038 }), 0, 0.06);
           const s = textSprite(e.nombre || "Abertura", { height: 0.9, bg: "#ffffff", fg: "#1a1405" });
           const [cx, cz] = muros[e.muro]; const along = e.muro === "fondo" || e.muro === "frente";
           s.position.set(along ? e.desde + e.ancho / 2 : cx + (e.muro === "izquierdo" ? 1.2 : -1.2), 1.2, along ? cz + (e.muro === "fondo" ? 1.2 : -1.2) : e.desde + e.ancho / 2); env3.add(s);
+        } else if (e.tipo === "paso" && e.vertical) {
+          const n = Math.floor(e.d / 0.9);
+          const mat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+          for (let i = 0; i < n; i++) { const m = new T.Mesh(new T.PlaneGeometry(e.w, 0.45), mat); m.rotation.x = -Math.PI / 2; m.position.set(e.x + e.w / 2, 0.012, e.z + 0.45 + i * 0.9); env3.add(m); }
+          const band = new T.Mesh(new T.PlaneGeometry(e.w + 0.5, e.d), new T.MeshBasicMaterial({ color: 0xe6b422, transparent: true, opacity: 0.35, depthWrite: false }));
+          band.rotation.x = -Math.PI / 2; band.position.set(e.x + e.w / 2, 0.008, e.z + e.d / 2); env3.add(band);
         } else if (e.tipo === "paso") {
           const n = Math.floor(e.w / 0.9);
           const mat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
