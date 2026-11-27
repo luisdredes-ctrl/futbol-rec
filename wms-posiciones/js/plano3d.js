@@ -110,7 +110,9 @@
         }
         for (let k = 0; k < nb; k++) for (const z of [0.02, D - 0.02]) bar(M.beam, r.ancho - 0.08, 0.11, 0.05, k * r.ancho + r.ancho / 2, nl * r.alto, z, grp, rd);
         // contenido de cada celda
-        const bi = new Map(r.bays.map((b, i) => [b, i])), li = new Map(r.levels.map((a, i) => [a, i]));
+        // "invertir": la posición A queda en el otro extremo del rack.
+        const bayAt = (i) => (r.invertir ? nb - 1 - i : i);
+        const bi = new Map(r.bays.map((b, i) => [b, bayAt(i)])), li = new Map(r.levels.map((a, i) => [a, i]));
         for (const c of r.cells) {
           const k = bi.get(c.pos), l = li.get(c.alt); if (k == null || l == null) continue;
           const cx = k * r.ancho + r.ancho / 2, y0 = l === 0 ? 0 : l * r.alto + 0.07, cz = D / 2;
@@ -128,7 +130,7 @@
         }
         // rótulos
         const lab = textSprite(r.label, { height: 0.42 * LS }); lab.position.set(env ? Math.min(W / 2, r.ancho * 1.2) : W / 2, H + 0.45 * LS, D / 2); grp.add(lab);
-        r.bays.forEach((b, k) => { const s = textSprite(b, { height: 0.3 * Math.min(LS, 1.8), bg: "#1f56b3", fg: "#ffffff" }); s.position.set(k * r.ancho + r.ancho / 2, 0.32 * Math.min(LS, 1.8), -0.3); grp.add(s); });
+        r.bays.forEach((b, i) => { const k = bayAt(i); const s = textSprite(b, { height: 0.3 * Math.min(LS, 1.8), bg: "#1f56b3", fg: "#ffffff" }); s.position.set(k * r.ancho + r.ancho / 2, 0.32 * Math.min(LS, 1.8), -0.3); grp.add(s); });
         r.levels.forEach((a, l) => { const s = textSprite(String(a), { height: 0.26, bg: "#ffffff", fg: "#1f56b3" }); s.position.set(-0.3, l === 0 ? 0.3 : l * r.alto + 0.3, 0); grp.add(s); });
         world.add(grp); rackGroups.set(r.id, grp);
         grp.updateMatrixWorld(true); bb.expandByObject(grp);
@@ -184,7 +186,7 @@
           m.scale.set(e.w, h, e.d); m.position.set(e.x + e.w / 2, h / 2, e.z + e.d / 2); m.castShadow = true; m.receiveShadow = true; env3.add(m);
           const win = new T.MeshStandardMaterial({ color: 0x7d93ad, roughness: 0.2, metalness: 0.3 });
           for (let f = 0; f < Math.max(1, Math.round(h / 3)); f++) for (let i = 0; i < Math.floor(e.w / 2.2); i++) {
-            const g = new T.Mesh(G.unit, win); g.scale.set(1.3, 0.9, 0.04); g.position.set(e.x + 1.2 + i * 2.2, f * 3 + 1.9, e.z - 0.01); env3.add(g);
+            const g = new T.Mesh(G.unit, win); g.scale.set(1.3, 0.9, 0.04); g.position.set(e.x + 1.2 + i * 2.2, f * 3 + 1.9, e.z + e.d / 2 < L / 2 ? e.z + e.d + 0.01 : e.z - 0.01); env3.add(g);
           }
           const s = textSprite(e.nombre || "Oficinas", { height: 1.1, bg: "#0f1b2d", fg: "#ffffff" }); s.position.set(e.x + e.w / 2, h + 0.6, e.z + e.d / 2); env3.add(s);
         } else if (e.tipo === "abertura") {

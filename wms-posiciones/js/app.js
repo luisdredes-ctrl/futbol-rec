@@ -383,7 +383,7 @@
       const L = { ...DEF, x: 0, z: autoZ, rot: 0, ...(saved || {}), ...(plano.draft && plano.draft.id === g.id ? plano.draft : {}) };
       if (!saved) autoZ += (L.fondo || DEF.fondo) + 3.2;
       else autoZ = Math.max(autoZ, (saved.z || 0) + (saved.fondo || DEF.fondo) + 3.2);
-      return { id: g.id, label: "Rack " + g.rack, x: +L.x, z: +L.z, rot: +L.rot || 0, ancho: +L.ancho || DEF.ancho, alto: +L.alto || DEF.alto, fondo: +L.fondo || DEF.fondo, porVano: +L.porVano || 1,
+      return { id: g.id, label: "Rack " + g.rack, x: +L.x, z: +L.z, rot: +L.rot || 0, ancho: +L.ancho || DEF.ancho, alto: +L.alto || DEF.alto, fondo: +L.fondo || DEF.fondo, porVano: +L.porVano || 1, invertir: !!L.invertir,
         saved: !!layout.get(g.id), bays: [...new Set(g.locs.map((u) => norm(u.posicion)))].sort((a, b) => posIdx(a) - posIdx(b)),
         levels: [...new Set(g.locs.map((u) => norm(u.altura)))].sort(cmp), cells: g.locs.map((u) => ({ locId: u.id, pos: norm(u.posicion), alt: norm(u.altura), count: counts.get(u.id) || 0 })) };
     });
