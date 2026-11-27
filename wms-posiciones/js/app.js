@@ -4,19 +4,30 @@
   const store = window.WMSStore;
   const $ = (id) => document.getElementById(id);
 
-  // ---------------- utilidades ----------------
+  // ================= utilidades =================
   const LETTERS = "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ".split("");
   const norm = (v) => String(v ?? "").trim().replace(/\s+/g, " ").toUpperCase();
   const num = (v) => { const s = String(v ?? "").trim(); if (!s) return null; const n = parseInt(s, 10); return Number.isFinite(n) ? n : null; };
+  const flt = (v, d) => { const n = parseFloat(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : d; };
   const cmp = (a, b) => String(a ?? "").localeCompare(String(b ?? ""), "es", { numeric: true });
   const posIdx = (p) => { const i = LETTERS.indexOf(norm(p)); return i < 0 ? 100 + norm(p).charCodeAt(0) : i; };
   const addQ = (a, b) => (a == null && b == null ? null : (a || 0) + (b || 0));
   const now = () => new Date().toISOString();
   const bodegaCode = (b) => norm(b).replace(/[^A-Z0-9Ñ]/g, "") || "SB";
   const locId = (b, r, p, a) => `${bodegaCode(b)}-R${norm(r)}-${norm(p)}-${norm(a)}`;
+  const rackId = (b, r) => `${bodegaCode(b)}-R${norm(r)}`;
   const sameProd = (s, d) => norm(s.codigo) === norm(d.codigo) && norm(s.color) === norm(d.color) && norm(s.talla) === norm(d.talla);
   const fmtDate = (iso) => { try { return new Date(iso).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" }); } catch (_) { return iso; } };
+  const ago = (iso) => { const s = (Date.now() - new Date(iso).getTime()) / 1000; if (!(s >= 0)) return ""; if (s < 60) return "recién"; if (s < 3600) return `hace ${Math.floor(s / 60)} min`; if (s < 86400) return `hace ${Math.floor(s / 3600)} h`; return fmtDate(iso); };
   const userName = () => store.user() || "Sin nombre";
+  const LIM = { codigo: 64, color: 60, talla: 40, nota: 500, bodega: 30, rack: 10, posicion: 5, altura: 5 };
+  const clip = (v, k) => String(v ?? "").slice(0, LIM[k] || 200);
+
+  // Roles: lo que la app oculta es comodidad; la protección real está en el servidor (RLS).
+  const role = () => store.role();
+  const canWrite = () => ["admin", "operador"].includes(role());
+  const isAdmin = () => role() === "admin";
+  const ROLE_NAMES = { admin: "Administrador", operador: "Operador", lectura: "Solo lectura", pendiente: "Pendiente" };
 
   function h(tag, attrs, ...kids) {
     const e = document.createElement(tag);
@@ -29,11 +40,17 @@
     for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
     return e;
   }
+  const icon = (name) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + name); s.append(u); return s; };
   function msg(id, text, kind) { const m = $(id); m.hidden = !text; m.textContent = text || ""; m.className = "note" + (kind ? " " + kind : ""); }
   function banner(text, kind) { const b = $("banner"); b.hidden = !text; b.textContent = text || ""; b.className = "banner" + (kind ? " " + kind : ""); }
-  function errText(e) { return (e && e.message) || String(e); }
+  function toast(text, kind) {
+    const box = $("toasts"); while (box.children.length >= 3) box.firstChild.remove();
+    const t = h("div", { class: "toast " + (kind || "") }, text); box.append(t);
+    setTimeout(() => t.remove(), kind === "err" ? 6000 : 3200);
+  }
+  const errText = (e) => (e && e.message) || String(e);
 
-  // ---------------- consultas sobre la caché ----------------
+  // ================= consultas =================
   const C = store.cache;
   const ubicMap = () => new Map(C.ubicaciones.map((u) => [u.id, u]));
   const stockAt = (id) => C.stock.filter((s) => s.ubicacion_id === id);
@@ -43,11 +60,8 @@
       return cmp(a.codigo, b.codigo) || cmp(a.color, b.color) || cmp(a.talla, b.talla) || cmp(ua.bodega, ub.bodega) || cmp(ua.rack, ub.rack) || posIdx(ua.posicion) - posIdx(ub.posicion) || cmp(ua.altura, ub.altura);
     });
   }
-  function findUbic(text) {
-    const t = norm(text); if (!t) return null;
-    return C.ubicaciones.find((u) => u.id === t) || null;
-  }
-  // Interpreta un código de ubicación escaneado ("BOD2-R4-N-3") aunque aún no exista.
+  const sortLocs = (arr) => arr.slice().sort((a, b) => cmp(a.bodega, b.bodega) || cmp(a.rack, b.rack) || posIdx(a.posicion) - posIdx(b.posicion) || cmp(a.altura, b.altura));
+  const findUbic = (text) => { const t = norm(text); return t ? C.ubicaciones.find((u) => u.id === t) || null : null; };
   function parseLoc(text) {
     const u = findUbic(text); if (u) return { bodega: u.bodega, rack: u.rack, posicion: u.posicion, altura: u.altura };
     const m = norm(text).match(/^([A-Z0-9Ñ]+)-R([^-]+)-([^-]+)-([^-]+)$/);
@@ -55,41 +69,49 @@
     const known = C.ubicaciones.find((x) => bodegaCode(x.bodega) === m[1]);
     return { bodega: known ? known.bodega : (m[1] === "SB" ? "" : m[1]), rack: m[2], posicion: m[3], altura: m[4] };
   }
+  const matchStock = (q) => { const terms = norm(q).split(" ").filter(Boolean); return C.stock.filter((s) => { const hay = [s.codigo, s.color, s.talla, s.nota, s.ubicacion_id].map(norm).join(" "); return terms.every((t) => hay.includes(t)); }); };
 
-  // ---------------- operaciones ----------------
+  // ================= operaciones =================
+  function need(cond, text) { if (!cond) throw new Error(text); }
   async function ensureUbic(f) {
-    const d = { bodega: norm(f.bodega), rack: norm(f.rack), posicion: norm(f.posicion), altura: norm(f.altura) };
+    const d = { bodega: clip(norm(f.bodega), "bodega"), rack: clip(norm(f.rack), "rack"), posicion: clip(norm(f.posicion), "posicion"), altura: clip(norm(f.altura), "altura") };
     const miss = [["rack", "Rack"], ["posicion", "Posición"], ["altura", "Altura"]].filter(([k]) => !d[k]).map(([, l]) => l);
-    if (miss.length) throw new Error("Falta la ubicación: " + miss.join(", ") + ".");
+    need(!miss.length, "Falta la ubicación: " + miss.join(", ") + ".");
+    need(!/[-\s]/.test(d.rack + d.posicion + d.altura), "Rack, posición y altura no pueden tener guiones ni espacios.");
     const id = locId(d.bodega, d.rack, d.posicion, d.altura);
     let u = ubicMap().get(id);
-    if (!u) { u = { id, ...d, created_at: now() }; await store.upsertUbicaciones([u]); }
+    if (!u) { u = { id, ...d, foto: "", created_at: now() }; await store.upsertUbicaciones([u]); }
     return u;
   }
   function mov(tipo, p, extra) {
     return { fecha: now(), usuario: userName(), tipo, codigo: norm(p.codigo), color: norm(p.color), talla: norm(p.talla), desde: "", hacia: "", cajas: null, unidades: null, nota: "", ...extra };
   }
+  function cleanProd(f) {
+    return { codigo: clip(norm(f.codigo), "codigo"), color: clip(norm(f.color), "color"), talla: clip(norm(f.talla), "talla"), nota: clip(String(f.nota || "").trim(), "nota") };
+  }
+  function checkQty(c, u) { need((c == null || (c >= 0 && c <= 1e6)) && (u == null || (u >= 0 && u <= 1e8)), "Las cantidades deben ser números positivos."); }
   async function putStock(u, p, cajas, unidades, nota) {
     const ex = stockAt(u.id).find((s) => sameProd(s, p));
     if (ex) await store.updateStock(ex.id, { cajas: addQ(ex.cajas, cajas), unidades: addQ(ex.unidades, unidades), nota: nota || ex.nota || "", updated_at: now(), updated_by: userName() });
     else await store.insertStock([{ id: store.uuid(), ubicacion_id: u.id, codigo: norm(p.codigo), color: norm(p.color), talla: norm(p.talla), cajas, unidades, nota: nota || "", updated_at: now(), updated_by: userName() }]);
   }
   async function opIngresar(f) {
-    if (!norm(f.codigo)) throw new Error("Falta el código del producto.");
-    if ((f.cajas != null && f.cajas < 0) || (f.unidades != null && f.unidades < 0)) throw new Error("Las cantidades no pueden ser negativas.");
+    const p = cleanProd(f);
+    need(p.codigo, "Falta el código del producto.");
+    checkQty(f.cajas, f.unidades);
     const u = await ensureUbic(f);
-    await putStock(u, f, f.cajas, f.unidades, f.nota);
-    await store.insertMovs([mov("ingreso", f, { hacia: u.id, cajas: f.cajas, unidades: f.unidades, nota: f.nota || "" })]);
+    await putStock(u, p, f.cajas, f.unidades, p.nota);
+    await store.insertMovs([mov("ingreso", p, { hacia: u.id, cajas: f.cajas, unidades: f.unidades, nota: p.nota })]);
     return u;
   }
   async function opMover(stockId, dest, mc, mu) {
     const s = C.stock.find((x) => x.id === stockId);
-    if (!s) throw new Error("Ese registro ya no existe (quizás alguien lo movió). Búscalo de nuevo.");
-    if ((mc != null && mc <= 0) || (mu != null && mu <= 0)) throw new Error("Las cantidades a mover deben ser mayores que cero.");
-    if (mc != null && s.cajas != null && mc > s.cajas) throw new Error(`Solo hay ${s.cajas} cajas en el origen.`);
-    if (mu != null && s.unidades != null && mu > s.unidades) throw new Error(`Solo hay ${s.unidades} unidades en el origen.`);
+    need(s, "Ese registro ya no existe (quizás alguien lo movió). Búscalo de nuevo.");
+    need((mc == null || mc > 0) && (mu == null || mu > 0), "Las cantidades a mover deben ser mayores que cero.");
+    need(!(mc != null && s.cajas != null && mc > s.cajas), `Solo hay ${s.cajas} cajas en el origen.`);
+    need(!(mu != null && s.unidades != null && mu > s.unidades), `Solo hay ${s.unidades} unidades en el origen.`);
     const u = await ensureUbic(dest);
-    if (u.id === s.ubicacion_id) throw new Error("El destino es la misma ubicación de origen.");
+    need(u.id !== s.ubicacion_id, "El destino es la misma ubicación de origen.");
     const full = (mc == null || s.cajas == null || mc >= s.cajas) && (mu == null || s.unidades == null || mu >= s.unidades);
     const movedC = full ? s.cajas : (mc != null ? mc : null);
     const movedU = full ? s.unidades : (mu != null ? mu : null);
@@ -106,27 +128,28 @@
   }
   async function opSacar(stockId, mc, mu, todo, motivo) {
     const s = C.stock.find((x) => x.id === stockId);
-    if (!s) throw new Error("Ese registro ya no existe.");
-    if (!todo && mc == null && mu == null) throw new Error("Indica cuántas cajas o unidades salen, o marca «Sacar todo».");
-    if ((mc != null && mc <= 0) || (mu != null && mu <= 0)) throw new Error("Las cantidades deben ser mayores que cero.");
-    if (!todo && mc != null && s.cajas != null && mc > s.cajas) throw new Error(`Solo hay ${s.cajas} cajas.`);
-    if (!todo && mu != null && s.unidades != null && mu > s.unidades) throw new Error(`Solo hay ${s.unidades} unidades.`);
+    need(s, "Ese registro ya no existe.");
+    need(todo || mc != null || mu != null, "Indica cuántas cajas o unidades salen, o marca «Sacar todo».");
+    need((mc == null || mc > 0) && (mu == null || mu > 0), "Las cantidades deben ser mayores que cero.");
+    need(todo || !(mc != null && s.cajas != null && mc > s.cajas), `Solo hay ${s.cajas} cajas.`);
+    need(todo || !(mu != null && s.unidades != null && mu > s.unidades), `Solo hay ${s.unidades} unidades.`);
     const nc = todo ? 0 : (s.cajas != null && mc != null ? s.cajas - mc : s.cajas);
     const nu = todo ? 0 : (s.unidades != null && mu != null ? s.unidades - mu : s.unidades);
-    const empty = todo || ((nc == null || nc === 0) && (nu == null || nu === 0));
-    if (empty) await store.deleteStock([s.id]);
+    if (todo || ((nc == null || nc === 0) && (nu == null || nu === 0))) await store.deleteStock([s.id]);
     else await store.updateStock(s.id, { cajas: nc, unidades: nu, updated_at: now(), updated_by: userName() });
-    await store.insertMovs([mov("salida", s, { desde: s.ubicacion_id, cajas: todo ? s.cajas : mc, unidades: todo ? s.unidades : mu, nota: motivo || "" })]);
+    await store.insertMovs([mov("salida", s, { desde: s.ubicacion_id, cajas: todo ? s.cajas : mc, unidades: todo ? s.unidades : mu, nota: clip(motivo, "nota") })]);
   }
   async function opEditar(stockId, f) {
     const s = C.stock.find((x) => x.id === stockId);
-    if (!s) throw new Error("Ese registro ya no existe.");
-    if (!norm(f.codigo)) throw new Error("Falta el código del producto.");
-    const patch = { codigo: norm(f.codigo), color: norm(f.color), talla: norm(f.talla), cajas: f.cajas, unidades: f.unidades, nota: f.nota || "", updated_at: now(), updated_by: userName() };
+    need(s, "Ese registro ya no existe.");
+    const p = cleanProd(f);
+    need(p.codigo, "Falta el código del producto.");
+    checkQty(f.cajas, f.unidades);
+    const patch = { ...p, cajas: f.cajas, unidades: f.unidades, updated_at: now(), updated_by: userName() };
     const changes = ["codigo", "color", "talla", "cajas", "unidades", "nota"].filter((k) => String(s[k] ?? "") !== String(patch[k] ?? "")).map((k) => `${k}: ${s[k] ?? "–"} → ${patch[k] ?? "–"}`);
     if (!changes.length) return;
     await store.updateStock(s.id, patch);
-    await store.insertMovs([mov("ajuste", patch, { desde: s.ubicacion_id, hacia: s.ubicacion_id, cajas: patch.cajas, unidades: patch.unidades, nota: changes.join("; ") })]);
+    await store.insertMovs([mov("ajuste", patch, { desde: s.ubicacion_id, hacia: s.ubicacion_id, cajas: patch.cajas, unidades: patch.unidades, nota: clip(changes.join("; "), "nota") })]);
   }
   async function opEliminar(stockId) {
     const s = C.stock.find((x) => x.id === stockId); if (!s) return;
@@ -134,7 +157,7 @@
     await store.insertMovs([mov("eliminacion", s, { desde: s.ubicacion_id, cajas: s.cajas, unidades: s.unidades, nota: "Registro eliminado" })]);
   }
 
-  // ---------------- componentes ----------------
+  // ================= componentes =================
   function locTag(u, onclick) {
     if (!u) return h("span", { class: "loc" }, h("span", {}, h("small", {}, "Ubicación"), "?"));
     const parts = [];
@@ -158,13 +181,17 @@
       locTag(u, opts.noLocLink ? null : () => openLoc(s.ubicacion_id)));
     if (opts.pick) {
       card.append(h("div", { class: "actions" }, h("button", { class: "btn small primary", type: "button", onclick: () => opts.pick(s) }, opts.selected ? "Seleccionado" : "Mover este")));
-    } else {
-      card.append(h("div", { class: "actions" },
-        h("button", { class: "btn small", type: "button", onclick: () => goMover(s.id) }, "Mover"),
-        h("button", { class: "btn small", type: "button", onclick: () => dlgSacar(s) }, "Sacar"),
-        h("button", { class: "btn small", type: "button", onclick: () => dlgEditar(s) }, "Editar"),
-        h("button", { class: "btn small", type: "button", onclick: () => printLabels([prodLabel(s, u)]) }, "Etiqueta")));
+      return card;
     }
+    const acts = h("div", { class: "actions" });
+    if (canWrite()) acts.append(
+      h("button", { class: "btn small", type: "button", onclick: () => goMover(s.id) }, icon("move"), "Mover"),
+      h("button", { class: "btn small", type: "button", onclick: () => dlgSacar(s) }, icon("out"), "Sacar"),
+      h("button", { class: "btn small", type: "button", onclick: () => dlgEditar(s) }, "Editar"));
+    acts.append(
+      h("button", { class: "btn small", type: "button", onclick: () => verEn3D(s.ubicacion_id) }, icon("3d"), "Ver en 3D"),
+      h("button", { class: "btn small", type: "button", onclick: () => printLabels([prodLabel(s, u)]) }, "Etiqueta"));
+    card.append(acts);
     return card;
   }
   function totalsLine(rows) {
@@ -174,85 +201,134 @@
     return h("div", { class: "total" }, h("b", {}, rows.length), rows.length === 1 ? " registro en " : " registros en ", h("b", {}, locs), locs === 1 ? " ubicación" : " ubicaciones",
       c != null ? [" · ", h("b", {}, c), " cajas"] : null, u != null ? [" · ", h("b", {}, u), " unidades"] : null);
   }
-  function locPanel(id) {
+  function locPanel(id, opts = {}) {
     const um = ubicMap(); const u = um.get(id);
     const rows = sortStock(stockAt(id), um);
     const wrap = h("div", { class: "stack" });
+    const photo = h("div", { class: "loc-photo", hidden: true });
+    const btns = h("div", { class: "row" });
+    if (canWrite()) btns.append(h("button", { class: "btn small primary", type: "button", onclick: () => goIngresar(u || parseLoc(id)) }, icon("in"), "Ingresar aquí"));
+    if (u && canWrite()) btns.append(h("button", { class: "btn small", type: "button", onclick: () => pickFoto(u) }, icon("camera"), u.foto ? "Cambiar foto" : "Foto"));
+    if (u && u.foto && canWrite()) btns.append(h("button", { class: "btn small ghost", type: "button", onclick: () => quitarFoto(u) }, "Quitar foto"));
+    if (u) btns.append(h("button", { class: "btn small", type: "button", onclick: () => printLabels([locLabel(u)]) }, "Etiqueta"));
+    if (u && !opts.in3d) btns.append(h("button", { class: "btn small", type: "button", onclick: () => verEn3D(u.id) }, icon("3d"), "Ver en 3D"));
     wrap.append(h("div", { class: "loc-head" },
       h("div", { class: "stack" }, h("div", { class: "big" }, id), u ? locTag(u) : h("span", { class: "hint" }, "Esta ubicación no está registrada.")),
-      h("div", { class: "row" },
-        h("button", { class: "btn small primary", type: "button", onclick: () => goIngresar(u || parseLoc(id)) }, "Ingresar aquí"),
-        u ? h("button", { class: "btn small", type: "button", onclick: () => printLabels([locLabel(u)]) }, "Etiqueta") : null)));
+      h("span", {}), photo, h("div", { style: "grid-column:1/-1" }, btns)));
+    if (u && u.foto) store.fotoUrl(u.foto).then((url) => { if (url) { photo.replaceChildren(h("img", { src: url, alt: "Foto de " + u.id, loading: "lazy" })); photo.hidden = false; } }).catch(() => {});
     if (!rows.length) wrap.append(h("div", { class: "empty" }, h("strong", {}, "Ubicación libre"), "No hay productos registrados aquí."));
     else { wrap.append(totalsLine(rows)); rows.forEach((s) => wrap.append(stockCard(s, um, { noLocLink: true }))); }
     return wrap;
   }
 
-  // ---------------- navegación ----------------
-  const VIEWS = ["buscar", "ingresar", "mover", "mapa", "ubicaciones", "historial", "importar"];
-  let view = "buscar";
+  // ================= navegación =================
+  const VIEWS = { inicio: "Inicio", buscar: "Buscar", plano: "Plano 3D", ingresar: "Ingresar", mover: "Mover", mapa: "Mapa de racks", ubicaciones: "Ubicaciones", historial: "Historial", importar: "Importar / Exportar", usuarios: "Usuarios y seguridad" };
+  const NEED = { ingresar: "operador", mover: "operador", usuarios: "admin" };
+  let view = "inicio";
+  const allowed = (v) => !(NEED[v] === "operador" && !canWrite()) && !(NEED[v] === "admin" && (!isAdmin() || store.mode !== "online"));
   function show(v) {
-    if (!VIEWS.includes(v)) v = "buscar";
+    if (!VIEWS[v] || !allowed(v)) v = "inicio";
+    if (view === "plano" && v !== "plano" && p3) p3.stop();
     view = v;
-    VIEWS.forEach((x) => { $("v-" + x).hidden = x !== v; });
-    document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === v)));
+    Object.keys(VIEWS).forEach((x) => { $("v-" + x).hidden = x !== v; });
+    document.querySelectorAll("[data-view]").forEach((b) => { if (b.dataset.view === v) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+    $("view-title").textContent = VIEWS[v];
+    document.title = VIEWS[v] + " · WMS Posiciones";
+    closeMenu();
     refresh();
   }
   function go(v) { if (location.hash !== "#" + v) location.hash = v; else show(v); }
-  document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
+  document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
   window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+  const openMenu = () => { $("side").classList.add("open"); $("scrim").hidden = false; };
+  const closeMenu = () => { $("side").classList.remove("open"); $("scrim").hidden = true; };
+  $("menu-btn").addEventListener("click", openMenu); $("more-btn").addEventListener("click", openMenu); $("scrim").addEventListener("click", closeMenu);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+
+  const globalScan = () => scan("Escanear producto o ubicación", (t) => { $("b-q").value = t; go("buscar"); renderBuscar(); });
+  $("top-scan").addEventListener("click", globalScan); $("fab-scan").addEventListener("click", globalScan);
+  document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => (b.dataset.go === "scan" ? globalScan() : go(b.dataset.go))));
 
   function openLoc(id) { $("b-q").value = id; go("buscar"); renderBuscar(); window.scrollTo(0, 0); }
   function fillLoc(prefix, l) { if (!l) return; ["bodega", "rack", "posicion", "altura"].forEach((k) => { $(prefix + "-" + k).value = l[k] ?? ""; }); }
   function goIngresar(l) { fillLoc("in", l); msg("in-msg", ""); go("ingresar"); $("in-codigo").focus(); }
   function goMover(stockId) { mover.sel = stockId; $("mv-q").value = ""; msg("mv-msg", ""); go("mover"); renderMover(); $("mv-rack").focus(); }
 
-  // ---------------- render ----------------
+  // ================= render =================
+  function applyRoleVisibility() {
+    document.querySelectorAll("[data-role]").forEach((el) => {
+      const r = el.dataset.role;
+      el.hidden = (r === "operador" && !canWrite()) || (r === "admin" && !isAdmin()) || (el.hasAttribute("data-online") && store.mode !== "online");
+    });
+  }
   function refresh() {
     if (store.needsLogin()) return;
-    renderHeader(); renderDatalists();
-    ({ buscar: renderBuscar, mover: renderMover, mapa: renderMapa, ubicaciones: renderUbic, historial: renderHist, ingresar: () => {}, importar: () => {} })[view]();
+    applyRoleVisibility(); renderHeader(); renderDatalists();
+    ({ inicio: renderInicio, buscar: renderBuscar, plano: renderPlano, mover: renderMover, mapa: renderMapa, ubicaciones: renderUbic, historial: renderHist, usuarios: renderUsuarios, ingresar: () => {}, importar: () => {} })[view]();
   }
   function renderHeader() {
     const b = $("mode-badge");
     b.textContent = store.mode === "online" ? "En línea" : "Modo local";
     b.className = "badge" + (store.mode === "online" ? " online" : "");
     b.title = store.mode === "online" ? "Datos compartidos en Supabase" : "Los datos se guardan solo en este navegador";
-    $("user-btn").textContent = store.mode === "online" ? "Salir (" + userName() + ")" : "Usuario: " + userName();
+    $("me-name").textContent = userName();
+    $("me-role").textContent = store.mode === "online" ? ROLE_NAMES[role()] || role() : "Equipo local";
+    const ub = $("user-btn"); ub.replaceChildren(store.mode === "online" ? icon("logout") : "", store.mode === "online" ? "Salir" : "Cambiar");
   }
   function renderDatalists() {
     const fill = (id, vals) => $(id).replaceChildren(...[...new Set(vals.filter(Boolean))].sort(cmp).slice(0, 400).map((v) => h("option", { value: v })));
     fill("dl-bodega", C.ubicaciones.map((u) => u.bodega)); fill("dl-color", C.stock.map((s) => s.color)); fill("dl-talla", C.stock.map((s) => s.talla));
   }
 
-  // BUSCAR
-  function renderBuscar() {
-    const st = $("stats");
+  // ---------- INICIO ----------
+  function renderInicio() {
     const occ = new Set(C.stock.map((s) => s.ubicacion_id));
-    st.replaceChildren(
-      h("span", {}, h("b", {}, new Set(C.stock.map((s) => norm(s.codigo))).size), " códigos"),
-      h("span", {}, h("b", {}, C.stock.length), " registros"),
-      h("span", {}, h("b", {}, occ.size), " de ", h("b", {}, C.ubicaciones.length), " ubicaciones ocupadas"));
+    const total = C.ubicaciones.length, used = C.ubicaciones.filter((u) => occ.has(u.id)).length;
+    const pct = total ? Math.round((used / total) * 100) : 0;
+    const cajas = C.stock.reduce((a, s) => a + (s.cajas || 0), 0), unid = C.stock.reduce((a, s) => a + (s.unidades || 0), 0);
+    const today = new Date().toDateString();
+    const hoy = C.movimientos.filter((m) => new Date(m.fecha).toDateString() === today).length;
+    const fmt = (n) => n.toLocaleString("es-CL");
+    const kpi = (ic, label, value, sub, meter) => h("div", { class: "kpi" }, h("div", { class: "k-l" }, icon(ic), label), h("div", { class: "k-v" }, value), meter != null ? h("div", { class: "meter" }, h("i", { style: `width:${meter}%` })) : null, sub ? h("div", { class: "k-s" }, sub) : null);
+    $("kpis").replaceChildren(
+      kpi("rack", "Ocupación", pct + "%", `${fmt(used)} de ${fmt(total)} ubicaciones`, pct),
+      kpi("box", "Productos", fmt(new Set(C.stock.map((s) => norm(s.codigo))).size), `${fmt(C.stock.length)} registros`),
+      kpi("in", "Cajas", fmt(cajas), fmt(unid) + " unidades"),
+      kpi("clock", "Movimientos hoy", fmt(hoy), C.movimientos[0] ? "Último " + ago(C.movimientos[0].fecha) : "Sin movimientos"));
+    // ocupación por rack
+    const groups = new Map();
+    for (const u of C.ubicaciones) { const k = (u.bodega || "") + "|" + u.rack; if (!groups.has(k)) groups.set(k, { bod: u.bodega || "", rack: u.rack, total: 0, used: 0 }); const g = groups.get(k); g.total++; if (occ.has(u.id)) g.used++; }
+    const rows = [...groups.values()].sort((a, b) => cmp(a.bod, b.bod) || cmp(a.rack, b.rack));
+    $("d-racks").replaceChildren(...(rows.length ? rows.slice(0, 12).map((g) => h("button", { class: "bar-row", type: "button", onclick: () => { go("mapa"); setTimeout(() => { $("m-bod").value = g.bod; renderMapa(); $("m-rack").value = g.rack; renderMapa(); }); } },
+      h("span", {}, (g.bod || "Sin bodega") + " · R" + g.rack), h("span", { class: "meter" }, h("i", { style: `width:${Math.round((g.used / g.total) * 100)}%` })), h("b", {}, `${g.used}/${g.total}`)))
+      : [h("div", { class: "empty" }, h("strong", {}, "Todavía no hay racks"), canWrite() ? ["Créalos en ", h("a", { href: "#ubicaciones" }, "Ubicaciones"), " o importa el Excel."] : "")]));
+    const movs = C.movimientos.slice(0, 7);
+    $("d-movs").replaceChildren(...(movs.length ? movs.map((m) => h("div", { class: "feed-i" }, h("span", { class: "tag " + m.tipo }, m.tipo),
+      h("span", { class: "t" }, h("b", {}, m.codigo), " ", [m.desde, m.hacia].filter(Boolean).join(" → ")), h("time", { datetime: m.fecha }, ago(m.fecha))))
+      : [h("p", { class: "hint" }, "Aquí aparecerán los ingresos, traslados y salidas.")]));
+  }
+
+  // ---------- BUSCAR ----------
+  function renderBuscar() {
     const out = $("b-out"); out.replaceChildren();
     const q = norm($("b-q").value);
     if (!C.ubicaciones.length && !C.stock.length) {
       out.append(h("div", { class: "empty" }, h("strong", {}, "Todavía no hay datos"),
-        "Crea los racks en ", h("a", { href: "#ubicaciones" }, "Ubicaciones"), ", ingresa productos en ", h("a", { href: "#ingresar" }, "Ingresar"), " o sube el Excel en ", h("a", { href: "#importar" }, "Importar"), "."));
+        "Crea los racks en ", h("a", { href: "#ubicaciones" }, "Ubicaciones"), " o sube el Excel en ", h("a", { href: "#importar" }, "Importar"), "."));
       return;
     }
     if (!q) { out.append(h("p", { class: "hint" }, "Escribe o escanea para buscar.")); return; }
     const u = findUbic(q);
     if (u) { out.append(locPanel(u.id)); return; }
     const um = ubicMap();
-    const terms = q.split(" ");
-    const res = sortStock(C.stock.filter((s) => { const hay = [s.codigo, s.color, s.talla, s.nota, s.ubicacion_id].map(norm).join(" "); return terms.every((t) => hay.includes(t)); }), um);
+    const res = sortStock(matchStock(q), um);
     if (!res.length) {
       const pl = parseLoc(q);
       out.append(h("div", { class: "empty" }, h("strong", {}, "Sin resultados"), "Ningún producto coincide con «" + $("b-q").value.trim() + "».",
-        pl ? h("div", { style: "margin-top:10px" }, h("button", { class: "btn small primary", type: "button", onclick: () => goIngresar(pl) }, "Ingresar productos en " + q)) : null));
+        pl && canWrite() ? h("div", { style: "margin-top:10px" }, h("button", { class: "btn small primary", type: "button", onclick: () => goIngresar(pl) }, "Ingresar productos en " + q)) : null));
       return;
     }
-    out.append(totalsLine(res));
+    out.append(h("div", { class: "row" }, totalsLine(res), h("button", { class: "btn small", type: "button", onclick: () => { go("plano"); setTimeout(() => { $("p-q").value = $("b-q").value; renderPlano(); }); } }, icon("3d"), "Ver todos en 3D")));
     res.slice(0, 200).forEach((s) => out.append(stockCard(s, um)));
     if (res.length > 200) out.append(h("p", { class: "hint" }, `Mostrando 200 de ${res.length}. Escribe más para filtrar.`));
   }
@@ -260,20 +336,120 @@
   $("b-q").addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(bT); renderBuscar(); } });
   $("b-scan").addEventListener("click", () => scan("Escanear producto o ubicación", (t) => { $("b-q").value = t; renderBuscar(); }));
 
-  // INGRESAR
+  // ---------- PLANO 3D ----------
+  let p3 = null; const plano = { bod: null, sel: null, edit: false, draft: null };
+  const DEF = { ancho: 2.7, alto: 1.5, fondo: 1.1 };
+  function rackModels(bod) {
+    const groups = new Map();
+    for (const u of C.ubicaciones) if ((u.bodega || "") === bod) { const id = rackId(u.bodega, u.rack); if (!groups.has(id)) groups.set(id, { id, bodega: u.bodega || "", rack: u.rack, locs: [] }); groups.get(id).locs.push(u); }
+    const layout = new Map(C.racks.map((r) => [r.id, r]));
+    const counts = new Map(); for (const s of C.stock) counts.set(s.ubicacion_id, (counts.get(s.ubicacion_id) || 0) + 1);
+    const list = [...groups.values()].sort((a, b) => cmp(a.rack, b.rack));
+    let autoZ = 0;
+    return list.map((g) => {
+      const saved = layout.get(g.id);
+      const L = { ...DEF, x: 0, z: autoZ, rot: 0, ...(saved || {}), ...(plano.draft && plano.draft.id === g.id ? plano.draft : {}) };
+      if (!saved) autoZ += (L.fondo || DEF.fondo) + 3.2;
+      else autoZ = Math.max(autoZ, (saved.z || 0) + (saved.fondo || DEF.fondo) + 3.2);
+      return { id: g.id, label: (g.bodega ? g.bodega + " · " : "") + "Rack " + g.rack, x: +L.x, z: +L.z, rot: +L.rot || 0, ancho: +L.ancho || DEF.ancho, alto: +L.alto || DEF.alto, fondo: +L.fondo || DEF.fondo,
+        saved: !!saved, bays: [...new Set(g.locs.map((u) => norm(u.posicion)))].sort((a, b) => posIdx(a) - posIdx(b)),
+        levels: [...new Set(g.locs.map((u) => norm(u.altura)))].sort(cmp), cells: g.locs.map((u) => ({ locId: u.id, pos: norm(u.posicion), alt: norm(u.altura), count: counts.get(u.id) || 0 })) };
+    });
+  }
+  function ensure3D() {
+    if (p3 || !window.WMS3D) return p3;
+    try {
+      p3 = WMS3D.create($("p-canvas"), { onPick: (d) => {
+        if (!d) { plano.sel = null; p3.setSelectedLoc(null); if (!plano.edit) renderPlanoSide(); return; }
+        if (plano.edit) { plano.sel = d.rackId; plano.draft = null; p3.selectRack(d.rackId); renderPlanoSide(); return; }
+        if (d.locId) { plano.sel = d.locId; p3.setSelectedLoc(d.locId); renderPlanoSide(); }
+      } });
+    } catch (e) { console.error(e); p3 = null; $("p-canvas").replaceChildren(h("div", { class: "empty" }, h("strong", {}, "Este equipo no puede mostrar 3D"), "El navegador no tiene WebGL activado. Usa el Mapa de racks.")); }
+    return p3;
+  }
+  function renderPlano(keepCamera) {
+    const bods = [...new Set(C.ubicaciones.map((u) => u.bodega || ""))].sort(cmp);
+    const sel = $("p-bod"); const prev = plano.bod ?? sel.value;
+    sel.replaceChildren(...bods.map((b) => h("option", { value: b }, b || "Sin bodega")));
+    plano.bod = bods.includes(prev) ? prev : (bods[0] ?? "");
+    sel.value = plano.bod;
+    $("p-edit").textContent = plano.edit ? "Terminar edición" : "Editar plano";
+    if (!bods.length) { $("p-side").replaceChildren(h("div", { class: "empty" }, h("strong", {}, "No hay racks para dibujar"), "Crea ubicaciones en la pestaña Ubicaciones o importa el Excel.")); }
+    const v = ensure3D(); if (!v) return;
+    v.setData(rackModels(plano.bod), keepCamera === true);
+    const q = $("p-q").value.trim();
+    const hits = q ? [...new Set(matchStock(q).map((s) => s.ubicacion_id))] : [];
+    v.setHighlight(hits);
+    if (plano.edit) v.selectRack(plano.sel); else { v.selectRack(null); v.setSelectedLoc(plano.sel); }
+    v.start();
+    if (bods.length) renderPlanoSide(hits);
+  }
+  function renderPlanoSide(hits) {
+    const side = $("p-side"); side.replaceChildren();
+    if (plano.edit) { side.append(rackEditor()); return; }
+    const q = $("p-q").value.trim();
+    if (q) {
+      hits = hits || [...new Set(matchStock(q).map((s) => s.ubicacion_id))];
+      side.append(h("div", { class: "note" }, hits.length ? `«${q}» está en ${hits.length} ${hits.length === 1 ? "ubicación" : "ubicaciones"} (en azul).` : `«${q}» no está en esta bodega.`));
+      const um = ubicMap();
+      hits.filter((id) => (um.get(id) || {}).bodega === plano.bod || ((um.get(id) || {}).bodega || "") === plano.bod).slice(0, 30).forEach((id) =>
+        side.append(h("button", { class: "btn small", type: "button", onclick: () => { plano.sel = id; p3.setSelectedLoc(id); p3.focusLoc(id); renderPlanoSide(hits); } }, icon("pin"), id)));
+    }
+    if (plano.sel && findUbic(plano.sel)) side.append(locPanel(plano.sel, { in3d: true }));
+    else if (!q) side.append(h("div", { class: "empty" }, h("strong", {}, "Toca una ubicación"), "Las cajas muestran las posiciones ocupadas. Escribe un código arriba para resaltarlo."));
+  }
+  function rackEditor() {
+    const models = rackModels(plano.bod);
+    const r = models.find((m) => m.id === plano.sel);
+    if (!r) return h("div", { class: "empty" }, h("strong", {}, "Modo edición del plano"), "Toca un rack para moverlo, girarlo o cambiar sus medidas. Así el 3D queda igual a la bodega real.");
+    const u0 = C.ubicaciones.find((u) => rackId(u.bodega, u.rack) === r.id) || {};
+    const d = plano.draft || (plano.draft = { id: r.id, bodega: u0.bodega || "", rack: u0.rack, x: r.x, z: r.z, rot: r.rot, ancho: r.ancho, alto: r.alto, fondo: r.fondo });
+    const upd = (patch) => { Object.assign(d, patch); renderPlano(true); };
+    const nf = (id, label, key, step) => h("div", { class: "field" }, h("label", { for: id }, label), h("input", { id, type: "number", step, value: d[key], onchange: (e) => upd({ [key]: flt(e.target.value, d[key]) }) }));
+    const nb = (txt, aria, fn) => h("button", { class: "btn", type: "button", "aria-label": aria, onclick: fn }, txt);
+    return h("div", { class: "panel rack-edit" },
+      h("h2", {}, r.label),
+      h("p", { class: "hint" }, "Flechas: mover 0,5 m. Los cambios se ven al instante; guarda para que el equipo los vea."),
+      h("div", { class: "nudge" }, h("span"), nb("↑", "Atrás", () => upd({ z: +(d.z - 0.5).toFixed(2) })), h("span"),
+        nb("←", "Izquierda", () => upd({ x: +(d.x - 0.5).toFixed(2) })), nb("⟳", "Girar 90°", () => upd({ rot: (d.rot + 90) % 360 })), nb("→", "Derecha", () => upd({ x: +(d.x + 0.5).toFixed(2) })),
+        h("span"), nb("↓", "Adelante", () => upd({ z: +(d.z + 0.5).toFixed(2) })), h("span")),
+      h("div", { class: "grid-form" }, nf("re-x", "X (m)", "x", "0.1"), nf("re-z", "Z (m)", "z", "0.1"), nf("re-ancho", "Ancho posición (m)", "ancho", "0.1"), nf("re-alto", "Alto nivel (m)", "alto", "0.1"), nf("re-fondo", "Fondo (m)", "fondo", "0.1"),
+        h("div", { class: "field" }, h("label", {}, "Giro"), h("div", { class: "hint" }, d.rot + "°"))),
+      h("div", { class: "row" },
+        h("button", { class: "btn primary", type: "button", onclick: async () => {
+          try {
+            const row = { id: d.id, bodega: d.bodega, rack: d.rack, x: clamp(d.x, -500, 500), z: clamp(d.z, -500, 500), rot: [0, 90, 180, 270].includes(d.rot) ? d.rot : 0, ancho: clamp(d.ancho, 0.5, 10), alto: clamp(d.alto, 0.3, 5), fondo: clamp(d.fondo, 0.3, 5) };
+            await store.upsertRacks([row]); plano.draft = null; toast("Plano guardado", "ok");
+          } catch (e) { toast(errText(e), "err"); }
+        } }, "Guardar"),
+        h("button", { class: "btn ghost", type: "button", onclick: () => { plano.draft = null; renderPlano(true); } }, "Descartar")));
+  }
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, +v || 0));
+  function verEn3D(id) {
+    const u = findUbic(id); if (!u) return;
+    plano.bod = u.bodega || ""; plano.sel = id; plano.edit = false; plano.draft = null; $("p-q").value = "";
+    go("plano");
+    setTimeout(() => { renderPlano(); if (p3) { p3.setSelectedLoc(id); setTimeout(() => p3.focusLoc(id), 50); } });
+  }
+  $("p-bod").addEventListener("change", () => { plano.bod = $("p-bod").value; plano.sel = null; plano.draft = null; renderPlano(); });
+  let pT; $("p-q").addEventListener("input", () => { clearTimeout(pT); pT = setTimeout(() => { renderPlano(true); const hits = matchStock($("p-q").value).map((s) => s.ubicacion_id); if (hits[0] && p3) p3.focusLoc(hits[0]); }, 200); });
+  $("p-fit").addEventListener("click", () => p3 && p3.fit());
+  $("p-edit").addEventListener("click", () => { plano.edit = !plano.edit; plano.sel = null; plano.draft = null; renderPlano(true); });
+
+  // ---------- INGRESAR ----------
   const val = (id) => $(id).value;
   $("in-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const f = { bodega: val("in-bodega"), rack: val("in-rack"), posicion: val("in-posicion"), altura: val("in-altura"), codigo: val("in-codigo"), color: val("in-color"), talla: val("in-talla"), cajas: num(val("in-cajas")), unidades: num(val("in-unidades")), nota: val("in-nota").trim() };
+    const f = { bodega: val("in-bodega"), rack: val("in-rack"), posicion: val("in-posicion"), altura: val("in-altura"), codigo: val("in-codigo"), color: val("in-color"), talla: val("in-talla"), cajas: num(val("in-cajas")), unidades: num(val("in-unidades")), nota: val("in-nota") };
     try {
       const u = await opIngresar(f);
-      msg("in-msg", `Guardado: ${norm(f.codigo)} en ${u.id}.`, "ok");
+      msg("in-msg", ""); toast(`Guardado: ${norm(f.codigo)} en ${u.id}`, "ok");
       ["in-codigo", "in-color", "in-talla", "in-cajas", "in-unidades", "in-nota"].forEach((id) => { $(id).value = ""; });
       $("in-codigo").focus();
     } catch (err) { msg("in-msg", errText(err), "err"); }
   });
 
-  // MOVER
+  // ---------- MOVER ----------
   const mover = { sel: null };
   function renderMover() {
     const um = ubicMap();
@@ -283,7 +459,7 @@
     if (mover.sel && !sel) mover.sel = null;
     $("mv-go").disabled = !sel;
     if (sel) {
-      selBox.append(h("p", { class: "hint" }, "Vas a mover:"), stockCard(sel, um, { selected: true, pick: () => {} , noLocLink: true }),
+      selBox.append(h("p", { class: "hint" }, "Vas a mover:"), stockCard(sel, um, { selected: true, pick: () => {}, noLocLink: true }),
         h("button", { class: "btn small ghost", type: "button", onclick: () => { mover.sel = null; renderMover(); } }, "Elegir otro"));
       return;
     }
@@ -303,12 +479,11 @@
       const u = await opMover(mover.sel, { bodega: val("mv-bodega"), rack: val("mv-rack"), posicion: val("mv-posicion"), altura: val("mv-altura") }, num(val("mv-cajas")), num(val("mv-unidades")));
       mover.sel = null;
       ["mv-cajas", "mv-unidades", "mv-q"].forEach((id) => { $(id).value = ""; });
-      msg("mv-msg", "Movido a " + u.id + ".", "ok");
+      msg("mv-msg", ""); toast("Movido a " + u.id, "ok");
       renderMover();
     } catch (err) { msg("mv-msg", errText(err), "err"); }
   });
 
-  // Botones "Escanear ubicación" de los formularios
   document.querySelectorAll("[data-scan-loc]").forEach((b) => b.addEventListener("click", () => {
     const p = b.dataset.scanLoc;
     scan("Escanear etiqueta de ubicación", (t) => {
@@ -317,9 +492,9 @@
       fillLoc(p, l); msg(p + "-msg", "");
     });
   }));
-  document.querySelectorAll("[data-scan-into]").forEach((b) => b.addEventListener("click", () => scan("Escanear código de producto", (t) => { $(b.dataset.scanInto).value = norm(t); })));
+  document.querySelectorAll("[data-scan-into]").forEach((b) => b.addEventListener("click", () => scan("Escanear código de producto", (t) => { $(b.dataset.scanInto).value = clip(norm(t), "codigo"); })));
 
-  // MAPA
+  // ---------- MAPA ----------
   const mapa = { sel: null };
   function renderMapa() {
     const mb = $("m-bod"), mr = $("m-rack");
@@ -357,16 +532,15 @@
     const locs = C.ubicaciones.filter((u) => (u.bodega || "") === $("m-bod").value && String(u.rack) === $("m-rack").value);
     printLabels(sortLocs(locs).map(locLabel));
   });
-  const sortLocs = (arr) => arr.slice().sort((a, b) => cmp(a.bodega, b.bodega) || cmp(a.rack, b.rack) || posIdx(a.posicion) - posIdx(b.posicion) || cmp(a.altura, b.altura));
 
-  // UBICACIONES
+  // ---------- UBICACIONES ----------
   function genList() {
-    const b = norm(val("u-bodega")), r = norm(val("u-rack"));
+    const b = clip(norm(val("u-bodega")), "bodega"), r = clip(norm(val("u-rack")), "rack");
     const d = LETTERS.indexOf(norm(val("u-desde"))), t = LETTERS.indexOf(norm(val("u-hasta")));
     const n = num(val("u-alturas"));
-    if (!r || d < 0 || t < 0 || d > t || !n || n < 1 || n > 20) return null;
+    if (!r || /[-\s]/.test(r) || d < 0 || t < 0 || d > t || !n || n < 1 || n > 20) return null;
     const out = [];
-    for (let i = d; i <= t; i++) for (let a = 1; a <= n; a++) out.push({ id: locId(b, r, LETTERS[i], a), bodega: b, rack: r, posicion: LETTERS[i], altura: String(a) });
+    for (let i = d; i <= t; i++) for (let a = 1; a <= n; a++) out.push({ id: locId(b, r, LETTERS[i], a), bodega: b, rack: r, posicion: LETTERS[i], altura: String(a), foto: "" });
     return out;
   }
   function updGenPrev() {
@@ -383,7 +557,7 @@
     const um = ubicMap(); const nuevas = l.filter((u) => !um.has(u.id)).map((u) => ({ ...u, created_at: now() }));
     try {
       if (nuevas.length) await store.upsertUbicaciones(nuevas);
-      msg("u-msg", nuevas.length ? `Se crearon ${nuevas.length} ubicaciones.` : "Esas ubicaciones ya existían.", "ok");
+      msg("u-msg", ""); toast(nuevas.length ? `Se crearon ${nuevas.length} ubicaciones` : "Esas ubicaciones ya existían", "ok");
       updGenPrev();
     } catch (err) { msg("u-msg", errText(err), "err"); }
   });
@@ -393,7 +567,7 @@
     const list = $("u-list"); list.replaceChildren();
     const groups = new Map();
     for (const u of C.ubicaciones) { const k = (u.bodega || "") + "|" + u.rack; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(u); }
-    if (!groups.size) { list.append(h("div", { class: "empty" }, h("strong", {}, "Sin racks"), "Usa el formulario de arriba para crear el primero.")); return; }
+    if (!groups.size) { list.append(h("div", { class: "empty" }, h("strong", {}, "Sin racks"), isAdmin() ? "Usa el formulario de arriba para crear el primero." : "Un administrador debe crearlos.")); return; }
     const occ = new Set(C.stock.map((s) => s.ubicacion_id));
     [...groups.entries()].sort((a, b) => cmp(a[0], b[0])).forEach(([k, locs]) => {
       const [bod, rack] = k.split("|");
@@ -401,25 +575,29 @@
       const poss = [...new Set(locs.map((u) => u.posicion))].sort((a, b) => posIdx(a) - posIdx(b));
       const alts = [...new Set(locs.map((u) => u.altura))].sort(cmp);
       const actions = h("div", { class: "row" },
-        h("button", { class: "btn small", type: "button", onclick: () => { go("mapa"); $("m-bod").value = bod; renderMapa(); $("m-rack").value = rack; renderMapa(); } }, "Ver mapa"),
+        h("button", { class: "btn small", type: "button", onclick: () => { go("mapa"); setTimeout(() => { $("m-bod").value = bod; renderMapa(); $("m-rack").value = rack; renderMapa(); }); } }, icon("grid"), "Mapa"),
+        h("button", { class: "btn small", type: "button", onclick: () => { plano.bod = bod; go("plano"); } }, icon("3d"), "3D"),
         h("button", { class: "btn small", type: "button", onclick: () => printLabels(sortLocs(locs).map(locLabel)) }, "Etiquetas"));
-      if (uiState.confirmRack === k) {
-        actions.append(h("span", { class: "note err" }, `Se borrarán las ${locs.length - used} ubicaciones vacías` + (used ? ` (las ${used} ocupadas se mantienen)` : "") + ".",
-          h("button", { class: "btn small danger", type: "button", onclick: async () => { uiState.confirmRack = null; try { await store.deleteUbicaciones(locs.filter((u) => !occ.has(u.id)).map((u) => u.id)); } catch (err) { banner(errText(err), "err"); } } }, "Confirmar"),
-          h("button", { class: "btn small", type: "button", onclick: () => { uiState.confirmRack = null; renderUbic(); } }, "Cancelar")));
-      } else actions.append(h("button", { class: "btn small danger", type: "button", onclick: () => { uiState.confirmRack = k; renderUbic(); } }, "Borrar vacías"));
+      if (isAdmin()) {
+        if (uiState.confirmRack === k) {
+          actions.append(h("span", { class: "note err" }, `Se borrarán las ${locs.length - used} ubicaciones vacías` + (used ? ` (las ${used} ocupadas se mantienen)` : "") + ".",
+            " ", h("button", { class: "btn small danger", type: "button", onclick: async () => { uiState.confirmRack = null; try { await store.deleteUbicaciones(locs.filter((u) => !occ.has(u.id)).map((u) => u.id)); toast("Ubicaciones vacías borradas", "ok"); } catch (err) { toast(errText(err), "err"); } } }, "Confirmar"),
+            " ", h("button", { class: "btn small", type: "button", onclick: () => { uiState.confirmRack = null; renderUbic(); } }, "Cancelar")));
+        } else actions.append(h("button", { class: "btn small danger", type: "button", onclick: () => { uiState.confirmRack = k; renderUbic(); } }, "Borrar vacías"));
+      }
       list.append(h("div", { class: "item" },
         h("div", { class: "what" }, h("div", { class: "code" }, (bod || "Sin bodega") + " · Rack " + rack),
           h("div", { class: "meta" }, h("span", {}, `Posiciones ${poss[0]}–${poss[poss.length - 1]}`), h("span", {}, `Alturas ${alts.join(", ")}`), h("span", {}, `${used} de ${locs.length} ocupadas`))),
-        h("span", {}), h("div", { class: "actions" }, actions)));
+        h("div", { class: "meter", style: "width:120px" }, h("i", { style: `width:${Math.round((used / locs.length) * 100)}%` })),
+        h("div", { class: "actions" }, actions)));
     });
   }
 
-  // HISTORIAL
+  // ---------- HISTORIAL ----------
   function renderHist() {
     const q = norm(val("h-q")); const terms = q ? q.split(" ") : [];
     const rows = C.movimientos.filter((m) => { if (!terms.length) return true; const hay = [m.tipo, m.codigo, m.color, m.talla, m.desde, m.hacia, m.usuario, m.nota].map(norm).join(" "); return terms.every((t) => hay.includes(t)); });
-    const tbl = $("h-tbl"); tbl.replaceChildren(
+    $("h-tbl").replaceChildren(
       h("thead", {}, h("tr", {}, ["Fecha", "Tipo", "Código", "Color / talla", "Desde", "Hacia", "Cajas", "Unid.", "Usuario", "Nota"].map((t) => h("th", {}, t)))),
       h("tbody", {}, rows.slice(0, 300).map((m) => h("tr", {},
         h("td", {}, fmtDate(m.fecha)), h("td", {}, h("span", { class: "tag " + m.tipo }, m.tipo)), h("td", { class: "code" }, m.codigo),
@@ -429,7 +607,25 @@
   }
   $("h-q").addEventListener("input", renderHist);
 
-  // ---------------- diálogos ----------------
+  // ---------- USUARIOS Y AUDITORÍA ----------
+  async function renderUsuarios() {
+    try {
+      const [perfiles, audit] = await Promise.all([store.listPerfiles(), store.listAuditoria()]);
+      $("us-tbl").replaceChildren(
+        h("thead", {}, h("tr", {}, ["Correo", "Rol", "Desde"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, perfiles.map((p) => {
+          const sel = h("select", { "aria-label": "Rol de " + p.email, disabled: p.email === store.user() ? true : null, onchange: async (e) => {
+            try { await store.setRol(p.user_id, e.target.value); toast(`${p.email}: ${ROLE_NAMES[e.target.value]}`, "ok"); } catch (err) { toast(errText(err), "err"); renderUsuarios(); }
+          } }, Object.entries(ROLE_NAMES).map(([k, v]) => h("option", { value: k, selected: p.rol === k ? true : null }, v)));
+          return h("tr", {}, h("td", {}, p.email, p.email === store.user() ? " (tú)" : ""), h("td", {}, sel), h("td", {}, fmtDate(p.creado)));
+        })));
+      $("au-tbl").replaceChildren(
+        h("thead", {}, h("tr", {}, ["Fecha", "Usuario", "Tabla", "Acción", "Registro"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, audit.map((a) => h("tr", {}, h("td", {}, fmtDate(a.fecha)), h("td", {}, a.usuario || "sistema"), h("td", {}, a.tabla), h("td", {}, h("span", { class: "tag " + a.accion }, a.accion)), h("td", { class: "code" }, a.registro)))));
+    } catch (e) { msg("us-msg", errText(e), "err"); }
+  }
+
+  // ================= diálogos =================
   const dlg = $("dlg"), dlgForm = $("dlg-form");
   function openDialog(title, body, okLabel, onOk, extra) {
     const err = h("div", { class: "note err", hidden: true });
@@ -445,27 +641,58 @@
   function dlgSacar(s) {
     const body = h("div", { class: "stack" },
       h("p", { class: "sub" }, `${s.codigo} ${[s.color, s.talla].filter(Boolean).join(" / ")} en ${s.ubicacion_id}. Hay: ${qtyText(s).join(", ") || "cantidad sin registrar"}.`),
-      h("div", { class: "grid-form" }, fld("d-cajas", "Cajas que salen", { type: "number", min: "0", inputmode: "numeric" }), fld("d-unid", "Unidades que salen", { type: "number", min: "0", inputmode: "numeric" }), fld("d-motivo", "Motivo / pedido", { wide: true, placeholder: "ej. Despacho pedido 1234" })),
+      h("div", { class: "grid-form" }, fld("d-cajas", "Cajas que salen", { type: "number", min: "0", inputmode: "numeric" }), fld("d-unid", "Unidades que salen", { type: "number", min: "0", inputmode: "numeric" }), fld("d-motivo", "Motivo / pedido", { wide: true, maxlength: "500", placeholder: "ej. Despacho pedido 1234" })),
       h("label", { class: "row" }, h("input", { type: "checkbox", id: "d-todo" }), "Sacar todo (vaciar este registro)"));
-    openDialog("Sacar producto", body, "Registrar salida", () => opSacar(s.id, num($("d-cajas").value), num($("d-unid").value), $("d-todo").checked, $("d-motivo").value.trim()));
+    openDialog("Sacar producto", body, "Registrar salida", async () => { await opSacar(s.id, num($("d-cajas").value), num($("d-unid").value), $("d-todo").checked, $("d-motivo").value.trim()); toast("Salida registrada", "ok"); });
   }
   function dlgEditar(s) {
     const body = h("div", { class: "grid-form" },
-      fld("e-codigo", "Código", { value: s.codigo }), fld("e-color", "Color", { value: s.color, list: "dl-color" }), fld("e-talla", "Talla", { value: s.talla, list: "dl-talla" }),
+      fld("e-codigo", "Código", { value: s.codigo, maxlength: "64" }), fld("e-color", "Color", { value: s.color, list: "dl-color", maxlength: "60" }), fld("e-talla", "Talla", { value: s.talla, list: "dl-talla", maxlength: "40" }),
       fld("e-cajas", "Cajas", { type: "number", min: "0", value: s.cajas ?? "" }), fld("e-unid", "Unidades", { type: "number", min: "0", value: s.unidades ?? "" }),
-      fld("e-nota", "Nota", { value: s.nota || "", wide: true }));
+      fld("e-nota", "Nota", { value: s.nota || "", wide: true, maxlength: "500" }));
     const del = h("button", { class: "btn danger", type: "button", onclick: () => {
-      openDialog("Eliminar registro", h("p", {}, `¿Eliminar ${s.codigo} de ${s.ubicacion_id}? Queda anotado en el historial.`), "Sí, eliminar", () => opEliminar(s.id));
+      openDialog("Eliminar registro", h("p", {}, `¿Eliminar ${s.codigo} de ${s.ubicacion_id}? Queda anotado en el historial.`), "Sí, eliminar", async () => { await opEliminar(s.id); toast("Registro eliminado", "ok"); });
     } }, "Eliminar");
-    openDialog("Editar registro", body, "Guardar", () => opEditar(s.id, { codigo: $("e-codigo").value, color: $("e-color").value, talla: $("e-talla").value, cajas: num($("e-cajas").value), unidades: num($("e-unid").value), nota: $("e-nota").value.trim() }), del);
+    openDialog("Editar registro", body, "Guardar", async () => { await opEditar(s.id, { codigo: $("e-codigo").value, color: $("e-color").value, talla: $("e-talla").value, cajas: num($("e-cajas").value), unidades: num($("e-unid").value), nota: $("e-nota").value.trim() }); toast("Cambios guardados", "ok"); }, del);
   }
   $("user-btn").addEventListener("click", () => {
     if (store.mode === "online") { store.signOut(); return; }
-    openDialog("¿Quién está usando este equipo?", h("div", { class: "stack" }, fld("d-user", "Nombre", { value: store.user() }), h("p", { class: "hint" }, "Se anota en el historial de cada movimiento.")),
-      "Guardar", () => { const n = $("d-user").value.trim(); if (!n) throw new Error("Escribe un nombre."); store.setUserName(n); });
+    openDialog("¿Quién está usando este equipo?", h("div", { class: "stack" }, fld("d-user", "Nombre", { value: store.user(), maxlength: "60" }), h("p", { class: "hint" }, "Se anota en el historial de cada movimiento.")),
+      "Guardar", () => { const n = $("d-user").value.trim().slice(0, 60); if (!n) throw new Error("Escribe un nombre."); store.setUserName(n); });
   });
 
-  // ---------------- escáner ----------------
+  // ================= fotos =================
+  let fotoTarget = null;
+  function pickFoto(u) { fotoTarget = u; $("foto-input").value = ""; $("foto-input").click(); }
+  $("foto-input").addEventListener("change", async () => {
+    const f = $("foto-input").files[0]; const u = fotoTarget; fotoTarget = null;
+    if (!f || !u) return;
+    if (!/^image\//.test(f.type)) { toast("El archivo no es una imagen.", "err"); return; }
+    if (f.size > 25 * 1024 * 1024) { toast("La imagen es demasiado grande (máx. 25 MB).", "err"); return; }
+    try {
+      toast("Subiendo foto…");
+      const blob = await compress(f, 1600, 0.8);
+      const ref = await store.putFoto(blob);
+      const old = u.foto;
+      await store.upsertUbicaciones([{ ...u, foto: ref }]);
+      if (old) store.deleteFoto(old).catch(() => {});
+      toast("Foto guardada", "ok");
+    } catch (e) { toast(errText(e), "err"); }
+  });
+  async function quitarFoto(u) {
+    try { const old = u.foto; await store.upsertUbicaciones([{ ...u, foto: "" }]); if (old) store.deleteFoto(old).catch(() => {}); toast("Foto quitada", "ok"); }
+    catch (e) { toast(errText(e), "err"); }
+  }
+  // Re-codifica la foto: reduce tamaño y elimina metadatos (ubicación GPS, modelo del equipo).
+  async function compress(file, max, q) {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close && bmp.close();
+    return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("No se pudo procesar la imagen."))), "image/jpeg", q));
+  }
+
+  // ================= escáner =================
   const scanDlg = $("scan"); let qr = null; let scanCb = null;
   async function stopCam() { if (qr) { try { await qr.stop(); } catch (_) {} try { qr.clear(); } catch (_) {} qr = null; } }
   function scan(title, cb) {
@@ -475,40 +702,41 @@
     qr = new Html5Qrcode("reader", { verbose: false });
     qr.start({ facingMode: "environment" }, { fps: 10, qrbox: (w, hh) => { const s = Math.floor(Math.min(w, hh) * 0.75); return { width: s, height: Math.floor(s * 0.8) }; } },
       (text) => finishScan(text), () => {})
-      .catch((e) => { qr = null; $("scan-err").hidden = false; $("scan-err").textContent = "No se pudo abrir la cámara (" + (e && e.name || "sin permiso") + "). La cámara necesita que la app se abra con https. Puedes escribir el código o usar la pistola lectora."; });
+      .catch((e) => { qr = null; $("scan-err").hidden = false; $("scan-err").textContent = "No se pudo abrir la cámara (" + ((e && e.name) || "sin permiso") + "). La cámara necesita que la app se abra con https. Puedes escribir el código o usar la pistola lectora."; });
   }
   async function finishScan(text) {
     const cb = scanCb; scanCb = null;
     await stopCam(); scanDlg.close();
-    if (cb && String(text).trim()) cb(String(text).trim());
+    const t = String(text).trim().slice(0, 80);
+    if (cb && t) cb(t);
   }
   $("scan-manual").addEventListener("submit", (e) => { e.preventDefault(); finishScan($("scan-text").value); });
   $("scan-cancel").addEventListener("click", async () => { scanCb = null; await stopCam(); scanDlg.close(); });
   scanDlg.addEventListener("close", () => { stopCam(); });
 
-  // ---------------- etiquetas ----------------
+  // ================= etiquetas =================
   function qrSvg(text) {
     if (!window.qrcode) return "";
     const q = qrcode(0, "M"); q.addData(text); q.make();
     return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   }
-  function locLabel(u) { return { qr: u.id, big: u.id, small: (u.bodega ? u.bodega + " · " : "") + `Rack ${u.rack}`, bar: `POS ${u.posicion} · ALT ${u.altura}` }; }
-  function prodLabel(s, u) { return { qr: s.codigo, big: s.codigo, small: [s.color, s.talla ? "Talla " + s.talla : "", qtyText(s).join(" · ")].filter(Boolean).join(" · "), bar: u ? u.id : s.ubicacion_id }; }
+  const locLabel = (u) => ({ qr: u.id, big: u.id, small: (u.bodega ? u.bodega + " · " : "") + `Rack ${u.rack}`, bar: `POS ${u.posicion} · ALT ${u.altura}` });
+  const prodLabel = (s, u) => ({ qr: s.codigo, big: s.codigo, small: [s.color, s.talla ? "Talla " + s.talla : "", qtyText(s).join(" · ")].filter(Boolean).join(" · "), bar: u ? u.id : s.ubicacion_id });
   function printLabels(labels) {
     if (!labels.length) return;
-    const area = $("print-area");
-    area.replaceChildren(...labels.map((l) => {
-      const q = h("div", { class: "qr" }); q.innerHTML = qrSvg(l.qr);
+    $("print-area").replaceChildren(...labels.map((l) => {
+      const q = h("div", { class: "qr" }); q.innerHTML = qrSvg(l.qr); // SVG generado localmente por la librería de QR
       return h("div", { class: "label" }, q, h("div", { class: "txt" }, h("div", { class: "big" }, l.big), h("div", { class: "small" }, l.small), h("div", { class: "bar" }, l.bar)));
     }));
     setTimeout(() => window.print(), 50);
   }
 
-  // ---------------- importar / exportar ----------------
+  // ================= importar / exportar =================
   let wb = null, lastGrid = null, importRows = [], importLocs = [];
   $("i-file").addEventListener("change", async () => {
     const f = $("i-file").files[0]; if (!f) return;
     if (!window.XLSX) { msg("i-msg", "No se pudo cargar el lector de Excel. Usa la opción de pegar celdas.", "err"); return; }
+    if (f.size > 20 * 1024 * 1024) { msg("i-msg", "El archivo es demasiado grande (máx. 20 MB).", "err"); return; }
     try {
       wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
       const s = $("i-sheet"); s.replaceChildren(...wb.SheetNames.map((n) => h("option", { value: n }, n))); s.disabled = false;
@@ -524,7 +752,6 @@
     buildPreview(XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: "", raw: false }));
   }
   $("i-paste-go").addEventListener("click", () => buildPreview($("i-paste").value.replace(/\r/g, "").split("\n").map((l) => l.split("\t"))));
-
   function buildPreview(grid) {
     lastGrid = grid; importRows = []; importLocs = []; $("i-prev").replaceChildren(); $("i-go").disabled = true; $("i-go").textContent = "Importar";
     if (!grid || !grid.length) return;
@@ -533,27 +760,28 @@
     const H = grid[hi].map((c) => norm(c).normalize("NFD").replace(/[̀-ͯ]/g, ""));
     const find = (...p) => H.findIndex((x) => p.some((q) => x.startsWith(q)));
     const ix = { codigo: find("CODIGO"), color: find("COLOR"), talla: find("TALLA"), rack: find("RACK"), posicion: find("POSICI", "POS"), altura: find("ALTUR", "NIVEL"), bodega: find("BODEGA"), cajas: find("CAJA"), unidades: find("UNIDAD", "CANTIDAD", "CANT") };
-    const need = ["rack", "posicion", "altura"].filter((k) => ix[k] < 0);
-    if (need.length) { msg("i-msg", "Faltan columnas: " + need.map((k) => k.toUpperCase()).join(", ") + ".", "err"); return; }
-    const defBod = norm(val("i-bod"));
+    const miss = ["rack", "posicion", "altura"].filter((k) => ix[k] < 0);
+    if (miss.length) { msg("i-msg", "Faltan columnas: " + miss.map((k) => k.toUpperCase()).join(", ") + ".", "err"); return; }
+    const defBod = clip(norm(val("i-bod")), "bodega");
     const existing = new Set(C.stock.map((s) => [s.ubicacion_id, norm(s.codigo), norm(s.color), norm(s.talla)].join("|")));
     const seen = new Set(); const um = ubicMap(); const newLocs = new Map();
     let noCode = 0, noLoc = 0, dup = 0;
-    for (const r of grid.slice(hi + 1)) {
+    for (const r of grid.slice(hi + 1, hi + 1 + 50000)) {
       const g = (k) => (ix[k] >= 0 ? r[ix[k]] : "");
-      const d = { codigo: norm(g("codigo")), color: norm(g("color")), talla: norm(g("talla")), bodega: norm(g("bodega")) || defBod, rack: norm(g("rack")), posicion: norm(g("posicion")), altura: norm(g("altura")), cajas: num(g("cajas")), unidades: num(g("unidades")) };
+      const q = (v) => { const n = num(v); return n != null && n >= 0 ? n : null; };
+      const d = { codigo: clip(norm(g("codigo")), "codigo"), color: clip(norm(g("color")), "color"), talla: clip(norm(g("talla")), "talla"), bodega: clip(norm(g("bodega")), "bodega") || defBod, rack: clip(norm(g("rack")), "rack"), posicion: clip(norm(g("posicion")), "posicion"), altura: clip(norm(g("altura")), "altura"), cajas: q(g("cajas")), unidades: q(g("unidades")) };
       if (!d.codigo) { noCode++; continue; }
-      if (!d.rack || !d.posicion || !d.altura) { noLoc++; continue; }
+      if (!d.rack || !d.posicion || !d.altura || /[-\s]/.test(d.rack + d.posicion + d.altura)) { noLoc++; continue; }
       d.ubicacion_id = locId(d.bodega, d.rack, d.posicion, d.altura);
       const k = [d.ubicacion_id, d.codigo, d.color, d.talla].join("|");
       if (existing.has(k) || seen.has(k)) { dup++; continue; }
       seen.add(k); importRows.push(d);
-      if (!um.has(d.ubicacion_id) && !newLocs.has(d.ubicacion_id)) newLocs.set(d.ubicacion_id, { id: d.ubicacion_id, bodega: d.bodega, rack: d.rack, posicion: d.posicion, altura: d.altura, created_at: now() });
+      if (!um.has(d.ubicacion_id) && !newLocs.has(d.ubicacion_id)) newLocs.set(d.ubicacion_id, { id: d.ubicacion_id, bodega: d.bodega, rack: d.rack, posicion: d.posicion, altura: d.altura, foto: "", created_at: now() });
     }
     importLocs = [...newLocs.values()];
     const parts = [`${importRows.length} filas listas`, `${importLocs.length} ubicaciones nuevas`];
     if (noCode) parts.push(`${noCode} sin código (se omiten)`);
-    if (noLoc) parts.push(`${noLoc} sin ubicación completa (se omiten)`);
+    if (noLoc) parts.push(`${noLoc} sin ubicación válida (se omiten)`);
     if (dup) parts.push(`${dup} ya registradas o repetidas`);
     msg("i-msg", parts.join(" · ") + ".", importRows.length ? "" : "err");
     if (!importRows.length) return;
@@ -576,31 +804,51 @@
       importRows = []; importLocs = []; lastGrid = null; $("i-prev").replaceChildren(); $("i-go").textContent = "Importar";
     } catch (err) { msg("i-msg", "Error al importar: " + errText(err), "err"); $("i-go").disabled = false; }
   });
+  // Evita que un texto como "=HYPERLINK(...)" se ejecute como fórmula al abrir el Excel exportado.
+  const safeCell = (v) => (typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? "'" + v : v);
+  const safeRows = (rows) => rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, safeCell(v)])));
   $("x-go").addEventListener("click", () => {
-    if (!window.XLSX) { banner("No se pudo cargar la librería de Excel.", "err"); return; }
+    if (!window.XLSX) { toast("No se pudo cargar la librería de Excel.", "err"); return; }
     const um = ubicMap();
     const pos = sortStock(C.stock, um).map((s) => { const u = um.get(s.ubicacion_id) || {}; return { CODIGO: s.codigo, COLOR: s.color, TALLA: s.talla, BODEGA: u.bodega || "", RACK: u.rack, POSICION: u.posicion, ALTURA: u.altura, CAJAS: s.cajas ?? "", UNIDADES: s.unidades ?? "", NOTA: s.nota || "", UBICACION: s.ubicacion_id, ACTUALIZADO: s.updated_at ? fmtDate(s.updated_at) : "", POR: s.updated_by || "" }; });
     const ub = sortLocs(C.ubicaciones).map((u) => ({ UBICACION: u.id, BODEGA: u.bodega, RACK: u.rack, POSICION: u.posicion, ALTURA: u.altura, PRODUCTOS: stockAt(u.id).length }));
     const mv = C.movimientos.map((m) => ({ FECHA: fmtDate(m.fecha), TIPO: m.tipo, CODIGO: m.codigo, COLOR: m.color, TALLA: m.talla, DESDE: m.desde, HACIA: m.hacia, CAJAS: m.cajas ?? "", UNIDADES: m.unidades ?? "", USUARIO: m.usuario, NOTA: m.nota }));
     const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(pos.length ? pos : [{ CODIGO: "" }]), "Posiciones");
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(ub.length ? ub : [{ UBICACION: "" }]), "Ubicaciones");
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(mv.length ? mv : [{ FECHA: "" }]), "Movimientos");
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(pos.length ? safeRows(pos) : [{ CODIGO: "" }]), "Posiciones");
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(ub.length ? safeRows(ub) : [{ UBICACION: "" }]), "Ubicaciones");
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(mv.length ? safeRows(mv) : [{ FECHA: "" }]), "Movimientos");
     XLSX.writeFile(book, `posiciones-bodega-${new Date().toISOString().slice(0, 10)}.xlsx`);
   });
 
-  // ---------------- login y arranque ----------------
+  // ================= sesión =================
   $("login-form").addEventListener("submit", async (e) => {
     e.preventDefault(); msg("l-msg", "");
-    try { await store.signIn(val("l-email").trim(), val("l-pass")); } catch (err) { msg("l-msg", errText(err), "err"); }
+    const btn = e.submitter; if (btn) btn.disabled = true;
+    try { await store.signIn(val("l-email").trim(), val("l-pass")); $("l-pass").value = ""; }
+    catch (err) { msg("l-msg", errText(err), "err"); }
+    finally { if (btn) btn.disabled = false; }
   });
+  // Cierre de sesión automático tras 30 minutos sin uso (celulares compartidos en bodega).
+  const IDLE_MS = (window.WMS_CONFIG && window.WMS_CONFIG.CIERRE_INACTIVIDAD_MIN || 30) * 60000;
+  let idleT = null;
+  const resetIdle = () => {
+    if (store.mode !== "online" || store.needsLogin()) return;
+    clearTimeout(idleT);
+    idleT = setTimeout(async () => { await store.signOut(); banner("Se cerró la sesión por inactividad. Vuelve a ingresar."); }, IDLE_MS);
+  };
+  ["pointerdown", "keydown", "visibilitychange"].forEach((ev) => document.addEventListener(ev, resetIdle, { passive: true }));
+
   function gate() {
     const login = store.needsLogin();
-    $("v-login").hidden = !login; $("tabs").hidden = login; document.querySelector("main").hidden = login;
-    $("user-btn").hidden = login;
-    if (login) { renderHeader(); $("mode-badge").textContent = "En línea"; $("mode-badge").className = "badge online"; }
+    const pend = !login && store.mode === "online" && !["admin", "operador", "lectura"].includes(role());
+    $("v-login").hidden = !login; $("v-pendiente").hidden = !pend;
+    $("main").hidden = login || pend; $("side").hidden = login; $("shell").classList.toggle("no-side", login); $("bottom").hidden = login || pend; $("top-scan").hidden = login || pend; $("menu-btn").hidden = login;
+    if (login) $("view-title").textContent = "Iniciar sesión";
+    else if (pend) $("view-title").textContent = "Cuenta pendiente";
+    renderHeader();
+    resetIdle();
   }
-  store.onChange(() => { gate(); refresh(); });
+  store.onChange(() => { gate(); if (!allowed(view)) show("inicio"); else refresh(); });
 
   (async () => {
     try { await store.init(); }

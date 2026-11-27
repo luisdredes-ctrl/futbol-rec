@@ -9,4 +9,6 @@
 window.WMS_CONFIG = {
   SUPABASE_URL: "",
   SUPABASE_ANON_KEY: "",
+  // Minutos sin uso antes de cerrar la sesión (modo en línea).
+  CIERRE_INACTIVIDAD_MIN: 30,
 };

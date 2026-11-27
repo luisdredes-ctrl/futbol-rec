@@ -1,21 +1,23 @@
 # WMS Posiciones
 
 Sistema para saber **dónde está cada producto** en las bodegas: bodega → rack → posición → altura.
-Es una app web que se abre en el celular o en el computador, se puede instalar como app y
-escanea códigos QR o de barras con la cámara o con una pistola lectora.
+Es una app web que se abre en el celular o en el computador, se puede instalar como app,
+escanea códigos QR o de barras y muestra la bodega en **3D**.
 
 ## Qué hace
 
 | Pantalla | Para qué sirve |
 |---|---|
-| **Buscar** | Escaneas o escribes un código de producto y ves en qué ubicaciones está y cuántas cajas o unidades hay. Si escaneas la etiqueta de una ubicación, ves qué contiene. |
-| **Ingresar** | Registra un producto en una ubicación. Si el mismo producto (código, color y talla) ya está ahí, suma las cantidades. Si la ubicación no existe, la crea. |
-| **Mover** | Eliges el producto, escaneas el destino e indicas cuánto mover (todo o una parte). |
-| **Sacar** | Desde cualquier tarjeta: registra una salida o despacho con su motivo. |
-| **Mapa** | Dibuja el rack con una columna por posición y un piso por altura, y muestra qué celdas están ocupadas o libres. |
-| **Ubicaciones** | Crea de una vez todas las ubicaciones de un rack (ej. posiciones A–O, incluida la Ñ, con 4 alturas) e imprime sus etiquetas QR. |
+| **Inicio** | Indicadores: ocupación de la bodega, productos, cajas, movimientos del día, ocupación por rack y últimos movimientos. |
+| **Buscar** | Escaneas o escribes un código de producto y ves dónde está y cuánto hay. Si escaneas una ubicación, ves qué contiene y su foto. |
+| **Plano 3D** | Racks, niveles y cajas dibujados a partir de los datos. Escribe un código y sus ubicaciones se iluminan en azul; toca una caja para ver su detalle. En modo edición, el admin mueve y gira cada rack para que quede como en la bodega real. |
+| **Ingresar / Mover / Sacar** | Registra entradas, traslados (totales o parciales) y salidas con motivo. |
+| **Mapa de racks** | Vista frontal de cada rack, con una columna por posición y un piso por altura. |
+| **Ubicaciones** | Crea de una vez todas las ubicaciones de un rack e imprime sus etiquetas QR. |
+| **Fotos** | Cada ubicación puede tener una foto. Se reduce automáticamente y se le quitan los datos GPS. |
 | **Historial** | Cada ingreso, traslado, salida o ajuste, con fecha y usuario. |
 | **Importar / Exportar** | Sube el Excel actual ("ADMINISTRACION POSICIONES") y descarga todo en Excel. |
+| **Usuarios y seguridad** | (Admin, modo en línea) Roles de cada persona y auditoría de cambios. |
 
 Las ubicaciones tienen un código como `BOD2-R4-N-3` (Bodega 2, Rack 4, Posición N, Altura 3),
 que es lo que va dentro del QR de la etiqueta.
@@ -34,44 +36,57 @@ python3 -m http.server 8080
 
 1. Crea una cuenta y un proyecto en [supabase.com](https://supabase.com). El plan gratuito alcanza.
 2. En **SQL Editor → New query**, pega el contenido de [`supabase/schema.sql`](supabase/schema.sql) y presiona **Run**.
-3. En **Authentication → Users → Add user**, crea un usuario (correo y contraseña) por cada persona de la bodega.
-4. En **Project Settings → API**, copia la *Project URL* y la *anon public key* y pégalas en [`js/config.js`](js/config.js).
-5. Publica la carpeta `wms-posiciones/` en un hosting con **https**, que la cámara necesita. Algunas opciones gratis:
-   - **Netlify Drop**: arrastra la carpeta a <https://app.netlify.com/drop>.
-   - **GitHub Pages**: en *Settings → Pages* del repositorio, publica la rama y la carpeta.
-   - **Vercel** o **Cloudflare Pages**.
-6. En cada celular, abre la dirección y elige **"Agregar a pantalla de inicio"**.
+   Se puede volver a ejecutar sin perder datos; así también se actualiza una instalación anterior.
+3. En **Authentication → Sign In / Providers**, **desactiva "Allow new users to sign up"**.
+   Así solo entra quien tú crees.
+4. En **Authentication → Users → Add user**, crea un usuario por persona. **El primer usuario queda como administrador**;
+   los demás quedan *pendientes* hasta que el admin les asigne un rol en *Usuarios y seguridad*.
+5. En **Project Settings → API**, copia la *Project URL* y la *anon public key* y pégalas en [`js/config.js`](js/config.js).
+6. Publica la carpeta `wms-posiciones/` en un hosting con **https**, que la cámara necesita
+   (Netlify Drop: arrastra la carpeta a <https://app.netlify.com/drop>; o GitHub Pages, Vercel o Cloudflare Pages).
+7. En cada celular, abre la dirección y elige **"Agregar a pantalla de inicio"**.
 
-Los cambios que hace una persona aparecen en vivo en los demás celulares.
+## Seguridad
 
-> La *anon key* puede ir en el código: los datos quedan protegidos porque la base solo
-> responde a usuarios con sesión iniciada (Row Level Security en `schema.sql`).
+| Medida | Qué protege |
+|---|---|
+| **Roles en el servidor** (Row Level Security) | *Admin*: todo. *Operador*: ingresar, mover, sacar y fotos. *Lectura*: solo ver. *Pendiente*: nada. La base de datos rechaza lo que el rol no permite, aunque alguien modifique la app. |
+| **Registro de cambios en el servidor** | La tabla `auditoria` guarda cada cambio con su versión anterior y la nueva. Nadie puede editarla ni borrarla desde la app, y solo el admin la ve. |
+| **Usuario y hora puestos por el servidor** | El usuario y la hora de cada movimiento salen de la sesión, no del celular, así que no se pueden falsificar. |
+| **Historial inalterable** | Los movimientos no se pueden editar ni borrar. |
+| **Validaciones en la base de datos** | No acepta cantidades negativas, tipos de movimiento inventados ni textos excesivamente largos. |
+| **Protección de los administradores** | Nadie puede cambiar su propio rol, y siempre queda al menos un administrador. |
+| **Fotos privadas** | Se guardan en un bucket privado, se ven con enlaces que expiran a los 10 minutos y se limitan a 5 MB, solo en formatos de imagen. |
+| **Política de seguridad del navegador (CSP)** | La app solo ejecuta su propio código y solo se conecta a Supabase. Bloquea scripts inyectados. |
+| **Exportación segura** | Los textos que empiezan con `=`, `+`, `-` o `@` se exportan como texto, para que no se ejecuten como fórmulas en Excel. |
+| **Cierre por inactividad** | La sesión se cierra tras 30 minutos sin uso (se ajusta en `config.js`), pensado para celulares compartidos. |
+
+> La *anon key* puede ir en el código: por sí sola no da acceso a nada, porque la base solo
+> responde según el rol del usuario con sesión iniciada.
+> Si usas un dominio propio para Supabase, agrégalo a la línea `Content-Security-Policy` de `index.html`.
+
+Recomendado además: activar la verificación en dos pasos (MFA) para los administradores y
+programar los respaldos diarios de Supabase (plan Pro), o exportar a Excel cada semana.
 
 ## Primeros pasos en la bodega
 
-1. **Ubicaciones**: crea los racks de una bodega piloto e imprime las etiquetas (3 por fila, en una hoja A4 o carta).
+1. **Ubicaciones**: crea los racks de una bodega piloto e imprime las etiquetas (3 por fila, en hoja A4 o carta).
 2. Pega cada etiqueta en su viga, en la posición y altura que corresponda.
-3. **Importar**: sube el Excel actual de posiciones. Si la hoja se llama "BOD.2 RACK 4", la bodega se completa sola.
-4. Desde ese momento, todo ingreso, traslado o salida se registra en la app escaneando.
-
-## Notas
-
-- **Pistola lectora**: sirve cualquier lector USB o Bluetooth que funcione como teclado. Si el lector
-  no escribe bien la **Ñ**, configúralo con distribución de teclado en español.
-- **Sin señal**: la app abre igual porque queda guardada en el celular. En modo en línea, guardar
-  cambios requiere conexión.
-- **Respaldos**: usa *Exportar → Descargar Excel* cada cierto tiempo. En modo en línea, Supabase también guarda respaldos.
+3. **Plano 3D → Editar plano**: ubica y gira cada rack, y ajusta el ancho de posición, el alto de nivel y el fondo con las medidas reales.
+4. **Importar**: sube el Excel actual de posiciones.
+5. Desde ese momento, todo ingreso, traslado o salida se registra en la app escaneando.
 
 ## Archivos
 
 ```
 wms-posiciones/
 ├── index.html            pantallas
-├── css/styles.css        estilos (incluye la impresión de etiquetas)
+├── css/styles.css        diseño (incluye la impresión de etiquetas)
 ├── js/config.js          ← aquí van los datos de Supabase
 ├── js/store.js           datos: modo local o Supabase
+├── js/plano3d.js         plano 3D (Three.js)
 ├── js/app.js             lógica de la app
-├── supabase/schema.sql   tablas: ubicaciones, stock, movimientos
+├── supabase/schema.sql   tablas, roles, auditoría y fotos
 ├── sw.js, manifest…      instalación como app y funcionamiento sin señal
-└── vendor/               librerías incluidas (Excel, escáner, QR, Supabase)
+└── vendor/               librerías y tipografía incluidas (Excel, escáner, QR, Supabase, Three.js, IBM Plex)
 ```

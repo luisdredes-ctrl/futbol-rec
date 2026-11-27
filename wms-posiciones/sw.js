@@ -1,9 +1,12 @@
 // Service worker: guarda la app para que abra aunque no haya señal en la bodega.
 // Sube la versión cuando cambien los archivos.
-const CACHE = "wms-posiciones-v1";
+const CACHE = "wms-posiciones-v2";
 const FILES = [
-  "./", "index.html", "css/styles.css", "js/config.js", "js/store.js", "js/app.js",
-  "vendor/xlsx.full.min.js", "vendor/html5-qrcode.min.js", "vendor/qrcode.js", "vendor/supabase.js",
+  "./", "index.html", "css/styles.css", "js/config.js", "js/store.js", "js/app.js", "js/plano3d.js",
+  "vendor/xlsx.full.min.js", "vendor/html5-qrcode.min.js", "vendor/qrcode.js", "vendor/supabase.js", "vendor/three.min.js", "vendor/OrbitControls.js",
+  "vendor/fonts/ibm-plex-sans-latin-400-normal.woff2", "vendor/fonts/ibm-plex-sans-latin-500-normal.woff2",
+  "vendor/fonts/ibm-plex-sans-latin-600-normal.woff2", "vendor/fonts/ibm-plex-sans-latin-700-normal.woff2",
+  "vendor/fonts/ibm-plex-mono-latin-500-normal.woff2", "vendor/fonts/ibm-plex-mono-latin-700-normal.woff2",
   "manifest.webmanifest", "icon.svg",
 ];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
