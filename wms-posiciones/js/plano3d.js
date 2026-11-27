@@ -43,9 +43,9 @@
     const camera = new T.PerspectiveCamera(45, 1, 0.1, 500);
     camera.position.set(12, 12, 16);
     const controls = new T.OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.49; controls.minDistance = 2; controls.maxDistance = 160;
+    controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.49; controls.minPolarAngle = 0; controls.minDistance = 2; controls.maxDistance = 160;
 
-    scene.add(new T.HemisphereLight(0xffffff, 0x8a8f99, 0.75));
+    scene.add(new T.HemisphereLight(0xffffff, 0x8a8f99, 0.85));
     const sun = new T.DirectionalLight(0xffffff, 0.75);
     sun.position.set(20, 30, 12); sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -83,24 +83,28 @@
     }
 
     // racks: [{id, label, x, z, rot, ancho, alto, fondo, bays:[pos], levels:[alt], cells:[{locId,pos,alt,count}]}]
-    let lastRacks = [];
-    function setData(racks, keepCamera) {
-      lastRacks = racks;
+    let lastRacks = [], lastEnv = null, lastBB = null;
+    function setData(racks, keepCamera, env) {
+      lastRacks = racks; lastEnv = env || null;
       disposeWorld();
       const bb = new T.Box3();
+      if (env) buildEnv(env, bb);
+      const LS = env ? 2.4 : 1; // rótulos más grandes en el plano de un galpón completo
       for (const r of racks) {
         const grp = new T.Group(); grp.position.set(r.x, 0, r.z); grp.rotation.y = -r.rot * Math.PI / 180;
         const nb = Math.max(1, r.bays.length), nl = Math.max(1, r.levels.length);
         const W = nb * r.ancho, H = nl * r.alto + 0.25, D = r.fondo;
         const rd = { rackId: r.id };
         // parantes
-        for (let k = 0; k <= nb; k++) for (const z of [0, D]) bar(M.upright, 0.08, H, 0.08, k * r.ancho, H / 2, z, grp, rd);
+        // parantes: cada "porVano" posiciones (2 pallets por vano → un marco cada 2 letras)
+        const pv = Math.max(1, r.porVano || 1);
+        for (let k = 0; k <= nb; k++) if (k % pv === 0 || k === nb) for (const z of [0, D]) bar(M.upright, 0.09, H, 0.09, k * r.ancho, H / 2, z, grp, rd);
         // largueros (vigas) y bandejas por nivel
         for (let l = 1; l <= nl; l++) {
           const y = l === 1 ? 0.12 : (l - 1) * r.alto;
           for (let k = 0; k < nb; k++) {
             const cx = k * r.ancho + r.ancho / 2;
-            for (const z of [0.02, D - 0.02]) bar(M.beam, r.ancho - 0.08, 0.11, 0.05, cx, y, z, grp, rd);
+            for (const z of [0.02, D - 0.02]) bar(M.beam, r.ancho - (pv > 1 ? 0 : 0.08), 0.11, 0.05, cx, y, z, grp, rd);
             if (l > 1) bar(M.deck, r.ancho - 0.1, 0.02, D - 0.06, cx, y + 0.055, D / 2, grp);
           }
         }
@@ -123,25 +127,109 @@
           }
         }
         // rótulos
-        const lab = textSprite(r.label, { height: 0.42 }); lab.position.set(W / 2, H + 0.45, D / 2); grp.add(lab);
-        r.bays.forEach((b, k) => { const s = textSprite(b, { height: 0.3, bg: "#1f56b3", fg: "#ffffff" }); s.position.set(k * r.ancho + r.ancho / 2, -0.0 + 0.32, -0.25); grp.add(s); });
+        const lab = textSprite(r.label, { height: 0.42 * LS }); lab.position.set(env ? Math.min(W / 2, r.ancho * 1.2) : W / 2, H + 0.45 * LS, D / 2); grp.add(lab);
+        r.bays.forEach((b, k) => { const s = textSprite(b, { height: 0.3 * Math.min(LS, 1.8), bg: "#1f56b3", fg: "#ffffff" }); s.position.set(k * r.ancho + r.ancho / 2, 0.32 * Math.min(LS, 1.8), -0.3); grp.add(s); });
         r.levels.forEach((a, l) => { const s = textSprite(String(a), { height: 0.26, bg: "#ffffff", fg: "#1f56b3" }); s.position.set(-0.3, l === 0 ? 0.3 : l * r.alto + 0.3, 0); grp.add(s); });
         world.add(grp); rackGroups.set(r.id, grp);
         grp.updateMatrixWorld(true); bb.expandByObject(grp);
       }
-      // piso y grilla
+      // piso y grilla (con plano de bodega: el piso es el galpón; sin él, un piso genérico)
       const size = bb.isEmpty() ? new T.Vector3(10, 0, 10) : bb.getSize(new T.Vector3());
       const center = bb.isEmpty() ? new T.Vector3(0, 0, 0) : bb.getCenter(new T.Vector3());
       const span = Math.ceil(Math.max(size.x, size.z) + 12);
-      floor = new T.Mesh(new T.PlaneGeometry(span, span), new T.MeshStandardMaterial({ color: dark() ? COL.floorDark : COL.floor, roughness: 1 }));
-      floor.rotation.x = -Math.PI / 2; floor.position.set(center.x, -0.001, center.z); floor.receiveShadow = true; scene.add(floor);
+      floor = new T.Mesh(new T.PlaneGeometry(span, span), new T.MeshStandardMaterial({ color: env ? (dark() ? 0x15181e : 0xdde0e4) : (dark() ? COL.floorDark : COL.floor), roughness: 1 }));
+      floor.rotation.x = -Math.PI / 2; floor.position.set(center.x, -0.002, center.z); floor.receiveShadow = true; scene.add(floor);
       grid = new T.GridHelper(span, span, dark() ? COL.gridDark : COL.grid, dark() ? COL.gridDark : COL.grid);
-      grid.position.set(center.x, 0.001, center.z); scene.add(grid);
+      grid.position.set(center.x, 0.001, center.z); if (env) grid.material.opacity = 0.35, grid.material.transparent = true; scene.add(grid);
+      lastBB = bb.clone();
       scene.background = new T.Color(dark() ? 0x11141a : 0xf4f5f7);
-      sun.position.set(center.x + 15, 30, center.z + 12); sun.target.position.copy(center); scene.add(sun.target);
+      sun.position.set(center.x + (env ? 6 : 15), env ? 45 : 30, center.z + (env ? 9 : 12)); sun.target.position.copy(center); scene.add(sun.target);
       const sc = sun.shadow.camera; const half = span / 2; sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.far = 120; sc.updateProjectionMatrix();
       updateOutline();
-      if (!keepCamera) fit(bb);
+      if (!keepCamera) { if (cam !== camera) useCam(camera); fit(bb); }
+    }
+
+    // Galpón: piso de hormigón, muros que se ocultan del lado de la cámara (vista "casa de muñecas"),
+    // zócalo de ladrillo, portones, puertas, oficinas y zonas marcadas en el piso.
+    function buildEnv(env, bb) {
+      const W = env.ancho, L = env.largo, H = env.alto || 9;
+      const env3 = new T.Group(); world.add(env3);
+      const conc = new T.Mesh(new T.PlaneGeometry(W, L), new T.MeshStandardMaterial({ color: dark() ? 0x2a2e35 : 0xc9ccd0, roughness: 0.95 }));
+      conc.rotation.x = -Math.PI / 2; conc.position.set(W / 2, 0, L / 2); conc.receiveShadow = true; env3.add(conc);
+      const wallMat = new T.MeshStandardMaterial({ color: dark() ? 0x3a404a : 0xe7e9ec, roughness: 0.9 });
+      const brick = new T.MeshStandardMaterial({ color: 0x9a4b3a, roughness: 0.95 });
+      const muros = { fondo: [W / 2, 0, 0, W], frente: [W / 2, L, Math.PI, W], izquierdo: [0, L / 2, Math.PI / 2, L], derecho: [W, L / 2, -Math.PI / 2, L] };
+      const onWall = (muro, a, w, h, mat, y0 = 0, off = 0.03) => {
+        const [cx, cz, ry] = muros[muro]; const m = new T.Mesh(new T.PlaneGeometry(w, h), mat);
+        m.rotation.y = ry;
+        const along = muro === "fondo" || muro === "frente";
+        const px = along ? a + w / 2 : cx + (muro === "izquierdo" ? off : -off);
+        const pz = along ? cz + (muro === "fondo" ? off : -off) : a + w / 2;
+        m.position.set(px, y0 + h / 2, pz); env3.add(m); return m;
+      };
+      for (const [k, [cx, cz, ry, len]] of Object.entries(muros)) {
+        const wall = new T.Mesh(new T.PlaneGeometry(len, H), wallMat); wall.rotation.y = ry; wall.position.set(cx, H / 2, cz); wall.receiveShadow = true; env3.add(wall);
+        const z = new T.Mesh(new T.PlaneGeometry(len, 1.8), brick); z.rotation.y = ry; z.position.set(cx + (k === "izquierdo" ? 0.01 : k === "derecho" ? -0.01 : 0), 0.9, cz + (k === "fondo" ? 0.01 : k === "frente" ? -0.01 : 0)); env3.add(z);
+      }
+      for (const e of env.elementos || []) {
+        if (e.tipo === "porton" || e.tipo === "puerta") {
+          const mat = new T.MeshStandardMaterial({ color: e.tipo === "porton" ? 0x8e959f : 0x9b2c22, metalness: e.tipo === "porton" ? 0.5 : 0.1, roughness: 0.5 });
+          onWall(e.muro, e.desde, e.ancho, e.alto, mat, 0, 0.05);
+          const s = textSprite(e.nombre || (e.tipo === "porton" ? "Portón" : "Puerta"), { height: 1.0, bg: "#ffffff", fg: "#1a1405" });
+          const [cx, cz] = muros[e.muro]; const along = e.muro === "fondo" || e.muro === "frente";
+          s.position.set(along ? e.desde + e.ancho / 2 : cx + (e.muro === "izquierdo" ? 0.6 : -0.6), e.alto + 0.5, along ? cz + (e.muro === "fondo" ? 0.6 : -0.6) : e.desde + e.ancho / 2); env3.add(s);
+        } else if (e.tipo === "oficina") {
+          const h = e.alto || 3;
+          const m = new T.Mesh(G.unit, new T.MeshStandardMaterial({ color: dark() ? 0x4a505a : 0xf4f4f1, roughness: 0.8 }));
+          m.scale.set(e.w, h, e.d); m.position.set(e.x + e.w / 2, h / 2, e.z + e.d / 2); m.castShadow = true; m.receiveShadow = true; env3.add(m);
+          const win = new T.MeshStandardMaterial({ color: 0x7d93ad, roughness: 0.2, metalness: 0.3 });
+          for (let f = 0; f < Math.max(1, Math.round(h / 3)); f++) for (let i = 0; i < Math.floor(e.w / 2.2); i++) {
+            const g = new T.Mesh(G.unit, win); g.scale.set(1.3, 0.9, 0.04); g.position.set(e.x + 1.2 + i * 2.2, f * 3 + 1.9, e.z - 0.01); env3.add(g);
+          }
+          const s = textSprite(e.nombre || "Oficinas", { height: 1.1, bg: "#0f1b2d", fg: "#ffffff" }); s.position.set(e.x + e.w / 2, h + 0.6, e.z + e.d / 2); env3.add(s);
+        } else if (e.tipo === "abertura") {
+          onWall(e.muro, e.desde, e.ancho, e.alto, new T.MeshBasicMaterial({ color: 0x2b3038 }), 0, 0.06);
+          const s = textSprite(e.nombre || "Abertura", { height: 0.9, bg: "#ffffff", fg: "#1a1405" });
+          const [cx, cz] = muros[e.muro]; const along = e.muro === "fondo" || e.muro === "frente";
+          s.position.set(along ? e.desde + e.ancho / 2 : cx + (e.muro === "izquierdo" ? 1.2 : -1.2), 1.2, along ? cz + (e.muro === "fondo" ? 1.2 : -1.2) : e.desde + e.ancho / 2); env3.add(s);
+        } else if (e.tipo === "paso") {
+          const n = Math.floor(e.w / 0.9);
+          const mat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+          for (let i = 0; i < n; i++) { const m = new T.Mesh(new T.PlaneGeometry(0.45, e.d), mat); m.rotation.x = -Math.PI / 2; m.position.set(e.x + 0.45 + i * 0.9, 0.012, e.z + e.d / 2); env3.add(m); }
+          const band = new T.Mesh(new T.PlaneGeometry(e.w, e.d + 0.5), new T.MeshBasicMaterial({ color: 0xe6b422, transparent: true, opacity: 0.35, depthWrite: false }));
+          band.rotation.x = -Math.PI / 2; band.position.set(e.x + e.w / 2, 0.008, e.z + e.d / 2); env3.add(band);
+        } else if (e.tipo === "zona") {
+          const m = new T.Mesh(new T.PlaneGeometry(e.w, e.d), new T.MeshBasicMaterial({ color: 0xf2a516, transparent: true, opacity: 0.18, depthWrite: false }));
+          m.rotation.x = -Math.PI / 2; m.position.set(e.x + e.w / 2, 0.01, e.z + e.d / 2); env3.add(m);
+          const edges = new T.LineSegments(new T.EdgesGeometry(new T.PlaneGeometry(e.w, e.d)), new T.LineBasicMaterial({ color: 0xd99000 }));
+          edges.rotation.x = -Math.PI / 2; edges.position.copy(m.position).setY(0.02); env3.add(edges);
+          const s = textSprite(e.nombre || "Zona", { height: 0.9, bg: "#f2a516", fg: "#1a1405" }); s.position.set(e.x + e.w / 2, 0.5, e.z + e.d / 2); env3.add(s);
+        }
+      }
+      const outline = new T.LineLoop(new T.BufferGeometry().setFromPoints([[0, 0], [W, 0], [W, L], [0, L]].map(([x, z]) => new T.Vector3(x, 0.03, z))), new T.LineBasicMaterial({ color: 0x5b4636 }));
+      env3.add(outline);
+      bb.expandByPoint(new T.Vector3(0, 0, 0)); bb.expandByPoint(new T.Vector3(W, H, L));
+    }
+    // Vista "Planta": cámara ortográfica cenital, como un plano dibujado (sin perspectiva ni sombras).
+    const ortho = new T.OrthographicCamera(-10, 10, 10, -10, 0.1, 400);
+    ortho.up.set(0, 0, -1);
+    let cam = camera, orthoHalf = 10;
+    function useCam(c) {
+      cam = c; controls.object = c; controls.enableRotate = c === camera;
+      sun.castShadow = c === camera; controls.update();
+    }
+    function sizeOrtho() {
+      const a = camera.aspect || 1;
+      ortho.left = -orthoHalf * a; ortho.right = orthoHalf * a; ortho.top = orthoHalf; ortho.bottom = -orthoHalf; ortho.updateProjectionMatrix();
+    }
+    function setView(name) {
+      if (!lastBB || lastBB.isEmpty()) { useCam(camera); return fit(lastBB); }
+      if (name === "planta") {
+        const c = lastBB.getCenter(new T.Vector3()), s = lastBB.getSize(new T.Vector3());
+        orthoHalf = Math.max(s.z / 2, s.x / 2 / (camera.aspect || 1)) * 1.06; ortho.zoom = 1; sizeOrtho();
+        tw = null; ortho.position.set(c.x, 80, c.z); controls.target.set(c.x, 0, c.z); ortho.lookAt(c.x, 0, c.z);
+        useCam(ortho);
+      } else { useCam(camera); fit(lastBB); }
     }
 
     function fit(bb) {
@@ -149,12 +237,13 @@
       // Encuadre según el tamaño de la bodega y la forma de la pantalla (vertical en celular).
       const c = bb.getCenter(new T.Vector3()), radius = bb.getSize(new T.Vector3()).length() / 2;
       const vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
-      const d = (radius / Math.sin(Math.min(vf, hf) / 2)) * 1.2;
+      const d = (radius / Math.sin(Math.min(vf, hf) / 2)) * (lastEnv ? 0.78 : 1.2);
       const dir = new T.Vector3(0.55, 0.75, 0.85).normalize();
       controls.target.copy(c); camera.position.copy(c).addScaledVector(dir, d); controls.update();
     }
     function focusLoc(id) {
       const m = boxesByLoc.get(id); if (!m) return false;
+      if (cam !== camera) { useCam(camera); fit(lastBB); }
       const p = m.getWorldPosition(new T.Vector3());
       const dir = camera.position.clone().sub(controls.target).normalize();
       tween(controls.target.clone(), p, camera.position.clone(), p.clone().add(dir.multiplyScalar(7)).setY(Math.max(p.y + 3, 4)));
@@ -183,7 +272,7 @@
       down = null;
       const r = renderer.domElement.getBoundingClientRect();
       ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      ray.setFromCamera(ptr, camera);
+      ray.setFromCamera(ptr, cam);
       const hit = ray.intersectObjects(pickables, false)[0];
       if (!hit) { opts.onPick && opts.onPick(null); return; }
       opts.onPick && opts.onPick(hit.object.userData);
@@ -202,15 +291,15 @@
       if (highlight.size) M.hi.emissiveIntensity = 0.35 + 0.3 * (0.5 + 0.5 * Math.sin(t / 220));
       if (outline) outline.update();
       controls.update();
-      renderer.render(scene, camera);
+      renderer.render(scene, cam);
     }
     function resize() {
       const w = container.clientWidth || 300, h = container.clientHeight || 300;
-      renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); sizeOrtho();
     }
     const ro = new ResizeObserver(resize); ro.observe(container);
     return {
-      setData, setHighlight, setSelectedLoc, focusLoc, selectRack, fit: () => setData(lastRacks, false),
+      setData, setHighlight, setSelectedLoc, focusLoc, selectRack, setView, fit: () => setData(lastRacks, false, lastEnv),
       start() { if (running) return; running = true; resize(); raf = requestAnimationFrame(frame); },
       stop() { running = false; cancelAnimationFrame(raf); },
       snapshot: () => renderer.domElement.toDataURL("image/png"),

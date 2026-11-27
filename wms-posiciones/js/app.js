@@ -22,8 +22,10 @@
     return hit ? hit.codigo : t;
   };
   const bodLabel = (b) => { if (!b) return "Sin bodega"; const x = BODEGAS.find((y) => y.codigo === b); return x && x.nombre ? `${b} · ${x.nombre}` : b; };
-  const locId = (b, r, p, a) => `${bodegaCode(b)}-R${norm(r)}-${norm(p)}-${norm(a)}`;
-  const rackId = (b, r) => `${bodegaCode(b)}-R${norm(r)}`;
+  // Código de ubicación con el formato que ya usa la bodega: B1-7-D-2 (bodega 1, rack 7, posición D, altura 2).
+  const locBod = (b) => { const c = bodegaCode(b); const m = c.match(/^(?:BOD|B)(\d+)$/); return m ? "B" + m[1] : c; };
+  const locId = (b, r, p, a) => `${locBod(b)}-${norm(r)}-${norm(p)}-${norm(a)}`;
+  const rackId = (b, r) => `${locBod(b)}-${norm(r)}`;
   const sameProd = (s, d) => norm(s.codigo) === norm(d.codigo) && norm(s.color) === norm(d.color) && norm(s.talla) === norm(d.talla);
   const fmtDate = (iso) => { try { return new Date(iso).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" }); } catch (_) { return iso; } };
   const fmtDay = (iso) => { try { return new Date(iso).toLocaleDateString("es-CL", { day: "2-digit", month: "2-digit", year: "2-digit" }); } catch (_) { return ""; } };
@@ -70,13 +72,23 @@
     });
   }
   const sortLocs = (arr) => arr.slice().sort((a, b) => cmp(a.bodega, b.bodega) || cmp(a.rack, b.rack) || posIdx(a.posicion) - posIdx(b.posicion) || cmp(a.altura, b.altura));
-  const findUbic = (text) => { const t = norm(text); return t ? C.ubicaciones.find((u) => u.id === t) || null : null; };
+  // Lee un código de ubicación escrito o escaneado: "B1-7-D-2", "B1 7D2", "b17d2" (como se escribe a mano en las cajas).
+  function parseRaw(text) {
+    const t = norm(text);
+    let m = t.match(/^B(\d+?)[\s-]*(\d+)[\s-]*([A-ZÑ])[\s-]*(\d+)$/);
+    if (m) return { bodega: normBodega("BOD." + m[1]), rack: m[2], posicion: m[3], altura: m[4] };
+    m = t.match(/^([A-Z0-9Ñ]+)-R?([^-\s]+)-([^-\s]+)-([^-\s]+)$/);
+    if (m) { const known = C.ubicaciones.find((x) => locBod(x.bodega) === m[1]); return { bodega: known ? known.bodega : (m[1] === "SB" ? "" : normBodega(m[1])), rack: m[2], posicion: m[3], altura: m[4] }; }
+    return null;
+  }
+  const findUbic = (text) => {
+    const t = norm(text); if (!t) return null;
+    const direct = C.ubicaciones.find((u) => u.id === t); if (direct) return direct;
+    const r = parseRaw(t); return r ? C.ubicaciones.find((u) => u.id === locId(r.bodega, r.rack, r.posicion, r.altura)) || null : null;
+  };
   function parseLoc(text) {
     const u = findUbic(text); if (u) return { bodega: u.bodega, rack: u.rack, posicion: u.posicion, altura: u.altura };
-    const m = norm(text).match(/^([A-Z0-9Ñ]+)-R([^-]+)-([^-]+)-([^-]+)$/);
-    if (!m) return null;
-    const known = C.ubicaciones.find((x) => bodegaCode(x.bodega) === m[1]);
-    return { bodega: known ? known.bodega : (m[1] === "SB" ? "" : m[1]), rack: m[2], posicion: m[3], altura: m[4] };
+    return parseRaw(text);
   }
   const matchStock = (q) => { const terms = norm(q).split(" ").filter(Boolean); return C.stock.filter((s) => { const hay = [s.codigo, s.color, s.talla, s.nota, s.ubicacion_id].map(norm).join(" "); return terms.every((t) => hay.includes(t)); }); };
 
@@ -367,15 +379,17 @@
     const list = [...groups.values()].sort((a, b) => cmp(a.rack, b.rack));
     let autoZ = 0;
     return list.map((g) => {
-      const saved = layout.get(g.id);
+      const saved = layout.get(g.id) || (((planoBodega(bod) || {}).racks || {})[g.rack] ? { ...DEF, ...(planoBodega(bod).medidas || {}), ...planoBodega(bod).racks[g.rack] } : null);
       const L = { ...DEF, x: 0, z: autoZ, rot: 0, ...(saved || {}), ...(plano.draft && plano.draft.id === g.id ? plano.draft : {}) };
       if (!saved) autoZ += (L.fondo || DEF.fondo) + 3.2;
       else autoZ = Math.max(autoZ, (saved.z || 0) + (saved.fondo || DEF.fondo) + 3.2);
-      return { id: g.id, label: (g.bodega ? bodLabel(g.bodega) + " · " : "") + "Rack " + g.rack, x: +L.x, z: +L.z, rot: +L.rot || 0, ancho: +L.ancho || DEF.ancho, alto: +L.alto || DEF.alto, fondo: +L.fondo || DEF.fondo,
-        saved: !!saved, bays: [...new Set(g.locs.map((u) => norm(u.posicion)))].sort((a, b) => posIdx(a) - posIdx(b)),
+      return { id: g.id, label: "Rack " + g.rack, x: +L.x, z: +L.z, rot: +L.rot || 0, ancho: +L.ancho || DEF.ancho, alto: +L.alto || DEF.alto, fondo: +L.fondo || DEF.fondo, porVano: +L.porVano || 1,
+        saved: !!layout.get(g.id), bays: [...new Set(g.locs.map((u) => norm(u.posicion)))].sort((a, b) => posIdx(a) - posIdx(b)),
         levels: [...new Set(g.locs.map((u) => norm(u.altura)))].sort(cmp), cells: g.locs.map((u) => ({ locId: u.id, pos: norm(u.posicion), alt: norm(u.altura), count: counts.get(u.id) || 0 })) };
     });
   }
+  // Muros, portón, puertas, oficinas y zonas de cada bodega (js/config.js → PLANOS).
+  const planoBodega = (bod) => ((window.WMS_CONFIG && window.WMS_CONFIG.PLANOS) || {})[bod] || null;
   function ensure3D() {
     if (p3 || !window.WMS3D) return p3;
     try {
@@ -396,7 +410,7 @@
     $("p-edit").textContent = plano.edit ? "Terminar edición" : "Editar plano";
     if (!bods.length) { $("p-side").replaceChildren(h("div", { class: "empty" }, h("strong", {}, "No hay racks para dibujar"), "Crea ubicaciones en la pestaña Ubicaciones o importa el Excel.")); }
     const v = ensure3D(); if (!v) return;
-    v.setData(rackModels(plano.bod), keepCamera === true);
+    v.setData(rackModels(plano.bod), keepCamera === true, planoBodega(plano.bod));
     const q = $("p-q").value.trim();
     const hits = q ? [...new Set(matchStock(q).map((s) => s.ubicacion_id))] : [];
     v.setHighlight(hits);
@@ -453,7 +467,8 @@
   }
   $("p-bod").addEventListener("change", () => { plano.bod = $("p-bod").value; plano.sel = null; plano.draft = null; renderPlano(); });
   let pT; $("p-q").addEventListener("input", () => { clearTimeout(pT); pT = setTimeout(() => { renderPlano(true); const hits = matchStock($("p-q").value).map((s) => s.ubicacion_id); if (hits[0] && p3) p3.focusLoc(hits[0]); }, 200); });
-  $("p-fit").addEventListener("click", () => p3 && p3.fit());
+  $("p-fit").addEventListener("click", () => p3 && p3.setView("general"));
+  $("p-top").addEventListener("click", () => p3 && p3.setView("planta"));
   $("p-edit").addEventListener("click", () => { plano.edit = !plano.edit; plano.sel = null; plano.draft = null; renderPlano(true); });
 
   // ---------- MISMO PRODUCTO EN VARIAS UBICACIONES ----------
@@ -644,7 +659,7 @@
     const p = b.dataset.scanLoc;
     scan("Escanear etiqueta de ubicación", (t) => {
       const l = parseLoc(t);
-      if (!l) { msg(p + "-msg", "«" + t + "» no es un código de ubicación (formato BOD2-R4-N-3).", "err"); return; }
+      if (!l) { msg(p + "-msg", "«" + t + "» no es un código de ubicación (formato B1-7-D-2).", "err"); return; }
       fillLoc(p, l); msg(p + "-msg", "");
     });
   }));

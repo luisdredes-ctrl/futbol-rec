@@ -111,7 +111,7 @@
       <section id="v-buscar" class="view">
         <div class="search">
           <svg class="search-i"><use href="#i-search"/></svg>
-          <input id="b-q" type="search" placeholder="Código de producto o de ubicación" autocomplete="off" aria-label="Buscar" maxlength="80">
+          <input id="b-q" type="search" placeholder="Style del producto o ubicación (ej. B1-7-D-2)" autocomplete="off" aria-label="Buscar" maxlength="80">
           <button class="btn primary" id="b-scan" type="button"><svg><use href="#i-scan"/></svg><span>Escanear</span></button>
         </div>
         <p class="hint">Escanea la etiqueta de una ubicación para ver qué hay, o el código de un producto para ver dónde está.</p>
@@ -123,7 +123,8 @@
         <div class="toolbar">
           <div class="field"><label for="p-bod">Bodega</label><select id="p-bod"></select></div>
           <div class="field grow"><label for="p-q">Resaltar producto</label><input id="p-q" type="search" placeholder="Código, color o talla" autocomplete="off" maxlength="80"></div>
-          <button class="btn" id="p-fit" type="button">Ver todo</button>
+          <button class="btn" id="p-fit" type="button">Vista 3D</button>
+          <button class="btn" id="p-top" type="button">Planta</button>
           <button class="btn" id="p-edit" type="button" data-role="admin">Editar plano</button>
         </div>
         <div class="plano">
@@ -146,7 +147,7 @@
             </div>
           </fieldset>
           <div class="grid-form">
-            <div class="field"><label for="in-codigo">Código</label>
+            <div class="field"><label for="in-codigo">Código (Style)</label>
               <div class="inline"><input id="in-codigo" autocomplete="off" maxlength="64"><button class="btn small" type="button" data-scan-into="in-codigo" aria-label="Escanear código"><svg><use href="#i-scan"/></svg></button></div></div>
             <div class="field"><label for="in-color">Color</label><input id="in-color" list="dl-color" autocomplete="off" maxlength="60"></div>
             <div class="field"><label for="in-talla">Talla</label><input id="in-talla" list="dl-talla" autocomplete="off" maxlength="40"></div>
@@ -203,7 +204,7 @@
           <h2>Despachar un producto</h2>
           <p class="sub">Si el producto está en varias ubicaciones, la app calcula de cuáles sacar según la regla que elijas y te da el recorrido ordenado por rack y posición.</p>
           <div class="grid-form">
-            <div class="field"><label for="dp-codigo">Código</label>
+            <div class="field"><label for="dp-codigo">Código (Style)</label>
               <div class="inline"><input id="dp-codigo" autocomplete="off" maxlength="64"><button class="btn small" type="button" data-scan-into="dp-codigo" aria-label="Escanear código"><svg><use href="#i-scan"/></svg></button></div></div>
             <div class="field"><label for="dp-variante">Color / talla</label><select id="dp-variante" disabled></select></div>
             <div class="field"><label for="dp-cant">Cantidad</label><input id="dp-cant" type="number" min="1" inputmode="numeric"></div>
@@ -239,7 +240,7 @@
         <form class="panel" id="u-form" novalidate data-role="admin">
           <h2>Crear ubicaciones de un rack</h2>
           <div class="grid-form">
-            <div class="field"><label for="u-bodega">Bodega</label><input id="u-bodega" list="dl-bodega" placeholder="BOD.2" autocomplete="off" maxlength="30"></div>
+            <div class="field"><label for="u-bodega">Bodega</label><input id="u-bodega" list="dl-bodega" placeholder="BOD.1" autocomplete="off" maxlength="30"></div>
             <div class="field"><label for="u-rack">Rack</label><input id="u-rack" inputmode="numeric" autocomplete="off" required maxlength="10"></div>
             <div class="field"><label for="u-desde">Posición desde</label><input id="u-desde" value="A" autocomplete="off" maxlength="1"></div>
             <div class="field"><label for="u-hasta">Posición hasta</label><input id="u-hasta" value="E" autocomplete="off" maxlength="1"></div>
