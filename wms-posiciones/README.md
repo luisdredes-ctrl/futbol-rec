@@ -35,6 +35,15 @@ Las bodegas se definen en `js/config.js` (`BODEGAS`): hoy BOD.1, BOD.2, BOD.3, B
 Si alguien escribe "bod 2" o solo "2", se guarda como "BOD.2". Cada bodega puede tener un
 **nombre** que solo se muestra en pantalla; el código de las etiquetas no cambia.
 
+## Instalar en un computador (Windows)
+
+1. Descarga la carpeta `wms-posiciones` (o el .zip) y extráela, por ejemplo en Documentos.
+2. Doble clic en **`Iniciar WMS.bat`**: se abre una ventana negra (el servidor local, déjala abierta)
+   y el navegador en `http://localhost:8080`.
+3. La primera vez: **Ubicaciones → Crear ubicaciones según el plano** crea todas las ubicaciones de la bodega 1.
+
+En Mac o Linux se usa `iniciar-mac-linux.command` (requiere python3). Más detalle en `INSTALAR.txt`.
+
 ## Probarla en 1 minuto (modo local)
 
 Sin configurar nada, la app guarda los datos **solo en el navegador donde se abre**.

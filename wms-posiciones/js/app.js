@@ -408,7 +408,7 @@
     plano.bod = bods.includes(prev) ? prev : (bods[0] ?? "");
     sel.value = plano.bod;
     $("p-edit").textContent = plano.edit ? "Terminar edición" : "Editar plano";
-    if (!bods.length) { $("p-side").replaceChildren(h("div", { class: "empty" }, h("strong", {}, "No hay racks para dibujar"), "Crea ubicaciones en la pestaña Ubicaciones o importa el Excel.")); }
+    if (!bods.length) { $("p-side").replaceChildren(h("div", { class: "empty" }, h("strong", {}, "No hay racks para dibujar"), ["Ve a ", h("a", { href: "#ubicaciones" }, "Ubicaciones"), " y usa «Crear ubicaciones según el plano», o importa el Excel."])); }
     const v = ensure3D(); if (!v) return;
     v.setData(rackModels(plano.bod), keepCamera === true, planoBodega(plano.bod));
     const q = $("p-q").value.trim();
@@ -732,9 +732,38 @@
       updGenPrev();
     } catch (err) { msg("u-msg", errText(err), "err"); }
   });
+  // Ubicaciones definidas en el plano de cada bodega (config PLANOS → racks con letras y alturas).
+  function ubicacionesDelPlano() {
+    const out = [];
+    for (const [bod, pl] of Object.entries((window.WMS_CONFIG && window.WMS_CONFIG.PLANOS) || {})) {
+      for (const [rack, r] of Object.entries(pl.racks || {})) {
+        const m = String(r.letras || "").toUpperCase().match(/^([A-ZÑ])\s*-\s*([A-ZÑ])$/); const n = +r.alturas;
+        if (!m || !n) continue;
+        const d = LETTERS.indexOf(m[1]), t = LETTERS.indexOf(m[2]);
+        for (let i = d; i <= t; i++) for (let a = 1; a <= n; a++) out.push({ id: locId(bod, rack, LETTERS[i], a), bodega: bod, rack: String(rack), posicion: LETTERS[i], altura: String(a), foto: "" });
+      }
+    }
+    return out;
+  }
+  function renderPlanoUbic() {
+    const box = $("u-plano"); box.replaceChildren();
+    const todas = ubicacionesDelPlano(); if (!todas.length) return;
+    const um = ubicMap(); const faltan = todas.filter((u) => !um.has(u.id));
+    if (!faltan.length) return;
+    const porBod = {}; for (const u of faltan) porBod[u.bodega] = (porBod[u.bodega] || 0) + 1;
+    box.append(h("div", { class: "panel" },
+      h("h2", {}, "Crear ubicaciones según el plano"),
+      h("p", { class: "sub" }, Object.entries(porBod).map(([b, n]) => `${bodLabel(b)}: ${n} ubicaciones nuevas`).join(" · ") + ". Se crean con las letras y alturas de cada rack definidas en el plano; las que ya existen no se tocan."),
+      h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", onclick: async (e) => {
+        e.target.disabled = true;
+        try { await store.upsertUbicaciones(faltan.map((u) => ({ ...u, created_at: now() }))); toast(`Se crearon ${faltan.length} ubicaciones`, "ok"); }
+        catch (err) { toast(errText(err), "err"); e.target.disabled = false; }
+      } }, `Crear ${faltan.length} ubicaciones`))));
+  }
   const uiState = { confirmRack: null };
   function renderUbic() {
     updGenPrev();
+    if (isAdmin()) renderPlanoUbic();
     const list = $("u-list"); list.replaceChildren();
     const groups = new Map();
     for (const u of C.ubicaciones) { const k = (u.bodega || "") + "|" + u.rack; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(u); }

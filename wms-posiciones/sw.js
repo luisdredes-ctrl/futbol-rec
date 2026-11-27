@@ -1,6 +1,6 @@
 // Service worker: guarda la app para que abra aunque no haya señal en la bodega.
 // Sube la versión cuando cambien los archivos.
-const CACHE = "wms-posiciones-v2";
+const CACHE = "wms-posiciones-v3";
 const FILES = [
   "./", "index.html", "css/styles.css", "js/config.js", "js/store.js", "js/app.js", "js/plano3d.js",
   "vendor/xlsx.full.min.js", "vendor/html5-qrcode.min.js", "vendor/qrcode.js", "vendor/supabase.js", "vendor/three.min.js", "vendor/OrbitControls.js",

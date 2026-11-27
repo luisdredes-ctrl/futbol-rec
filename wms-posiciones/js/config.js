@@ -22,7 +22,8 @@ window.WMS_CONFIG = {
   ],
   // Plano de cada bodega para la vista 3D (metros). x = ancho (de izquierda a derecha mirando
   // desde el portón hacia el fondo), z = largo (0 = muro del fondo).
-  // "racks": posición inicial de cada rack mientras no se ajuste con "Editar plano".
+  // "racks": posición inicial de cada rack mientras no se ajuste con "Editar plano",
+  //   y sus letras y alturas (para crear todas las ubicaciones con un clic en "Ubicaciones").
   //   rot 90: posiciones avanzan hacia el portón y el frente mira a la derecha;
   //   rot 270: avanzan hacia el fondo y el frente mira a la izquierda; rot 180: contra el muro del fondo.
   PLANOS: {
@@ -40,12 +41,12 @@ window.WMS_CONFIG = {
       ladrillo: ["frente", "derecho"],
       medidas: { ancho: 1.35, alto: 1.7, fondo: 1.1, porVano: 2 },
       racks: {
-        "1": { x: 20.8, z: 8.7, rot: 180, invertir: true },     // bajo la oficina, A hacia el centro
-        "2": { x: 12.7, z: 11.6, rot: 0, doble: true },         // racks dobles: cara de arriba A–F, cara de abajo G–L
-        "3": { x: 12.7, z: 16.9, rot: 0, doble: true },
-        "4": { x: 12.7, z: 22.2, rot: 0, doble: true },
-        "7": { x: 3.4, z: 27.7, rot: 0 },                       // muro de abajo, A junto a la salida
-        "8": { x: 1.3, z: 1.8, rot: 90 },                       // muro izquierdo, A junto al acceso (número por confirmar)
+        "1": { x: 20.8, z: 8.7, rot: 180, invertir: true, letras: "A-F", alturas: 5 },     // bajo la oficina, A hacia el centro
+        "2": { x: 12.7, z: 11.6, rot: 0, doble: true, letras: "A-L", alturas: 5 },         // racks dobles: cara de arriba A–F, cara de abajo G–L
+        "3": { x: 12.7, z: 16.9, rot: 0, doble: true, letras: "A-L", alturas: 5 },
+        "4": { x: 12.7, z: 22.2, rot: 0, doble: true, letras: "A-L", alturas: 5 },
+        "7": { x: 3.4, z: 27.7, rot: 0, letras: "A-L", alturas: 5 },                       // muro de abajo, A junto a la salida
+        "8": { x: 1.3, z: 1.8, rot: 90, letras: "A-Q", alturas: 5 },                       // muro izquierdo, A junto al acceso (número por confirmar)
       },
       elementos: [
         { tipo: "oficina", x: 10.4, z: 0, w: 10.6, d: 7.4, alto: 7, puertas: 3, nombre: "Oficina" },

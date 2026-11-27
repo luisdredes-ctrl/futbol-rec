@@ -1,0 +1,29 @@
+WMS POSICIONES - COMO INSTALARLO EN TU COMPUTADOR
+=================================================
+
+WINDOWS
+1. Copia esta carpeta completa donde quieras dejarla (por ejemplo en Documentos).
+   No la dejes dentro del archivo .zip: primero "Extraer todo".
+2. Haz doble clic en  "Iniciar WMS.bat".
+   Se abre una ventana negra y luego el navegador con la app.
+   Si Windows muestra "Windows protegio su PC": "Mas informacion" -> "Ejecutar de todas formas".
+3. Deja la ventana negra abierta (puede quedar minimizada) mientras usas la app.
+
+PRIMERA VEZ
+- Escribe tu nombre (queda en el historial de movimientos).
+- Ve a "Ubicaciones" y presiona "Crear ubicaciones segun el plano":
+  se crean todas las ubicaciones de la bodega 1 (B1-1-A-1 ... B1-8-Q-5).
+- Para imprimir las etiquetas QR: Ubicaciones -> "Etiquetas" en cada rack.
+
+INSTALARLA COMO APP (opcional)
+- En Chrome o Edge, con la app abierta, usa el icono de "Instalar" en la barra de direcciones.
+  Queda un acceso directo en el escritorio.
+
+MAC / LINUX
+- Doble clic en "iniciar-mac-linux.command" (necesita python3).
+
+IMPORTANTE
+- En este modo ("Modo local") los datos quedan guardados en el navegador de ESTE computador.
+  Usa siempre el mismo navegador. Respalda seguido con "Importar / Exportar" -> "Descargar Excel".
+- Para que todo el equipo use los mismos datos desde varios computadores y celulares
+  hay que configurar Supabase (ver README.md).
