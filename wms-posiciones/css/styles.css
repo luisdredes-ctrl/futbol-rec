@@ -168,6 +168,20 @@ details summary { cursor: pointer; color: var(--muted); font-size: .9rem; margin
 .feed-i .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .feed-i time { color: var(--muted); font-size: .78rem; white-space: nowrap }
 
+/* ---------- Varias ubicaciones / despacho ---------- */
+.span2 { grid-column: 1 / -1 }
+.panel-h.pad { padding: 14px 16px 0 }
+.panel.flush { gap: 10px }
+td.locs { white-space: normal; min-width: 220px }
+.chip { display: inline-flex; gap: 6px; align-items: baseline; margin: 2px 4px 2px 0; border: 1px solid var(--line); background: var(--surface-2); border-radius: 6px; padding: 3px 8px; font-family: var(--f-mono); font-size: .78rem; cursor: pointer; color: var(--fg) }
+.chip:hover { border-color: var(--primary) }
+.chip small { font-family: var(--f-body); color: var(--muted) }
+.pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px }
+.pick li { display: grid; grid-template-columns: auto auto 1fr; gap: 12px; align-items: center; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px }
+.pick-q { display: flex; flex-direction: column; text-align: right; min-width: 0 }
+.pick-q b { font-family: var(--f-mono); font-size: 1.05rem }
+@media (max-width: 520px) { .pick li { grid-template-columns: auto 1fr } .pick-q { grid-column: 1 / -1; text-align: left } }
+
 /* ---------- Tarjetas ---------- */
 .item { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: grid; grid-template-columns: 1fr auto; gap: 10px 14px; align-items: center; box-shadow: var(--shadow) }
 .item.sel { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary) inset }

@@ -8,10 +8,11 @@ escanea códigos QR o de barras y muestra la bodega en **3D**.
 
 | Pantalla | Para qué sirve |
 |---|---|
-| **Inicio** | Indicadores: ocupación de la bodega, productos, cajas, movimientos del día, ocupación por rack y últimos movimientos. |
-| **Buscar** | Escaneas o escribes un código de producto y ves dónde está y cuánto hay. Si escaneas una ubicación, ves qué contiene y su foto. |
+| **Inicio** | Indicadores: ocupación, productos, cajas, movimientos del día, ocupación por rack y últimos movimientos. También sugiere **consolidar** productos repartidos en varias ubicaciones con saldos chicos. |
+| **Buscar** | Escaneas o escribes un código de producto y ves un **resumen por color y talla** con el total y todas sus ubicaciones, además del detalle de cada una. Si escaneas una ubicación, ves qué contiene y su foto. |
 | **Plano 3D** | Racks, niveles y cajas dibujados a partir de los datos. Escribe un código y sus ubicaciones se iluminan en azul; toca una caja para ver su detalle. En modo edición, el admin mueve y gira cada rack para que quede como en la bodega real. |
 | **Ingresar / Mover / Sacar** | Registra entradas, traslados (totales o parciales) y salidas con motivo. |
+| **Despachar** | Si un producto está en varias ubicaciones, indica la cantidad y la app calcula de cuáles sacar (lo más antiguo, lo más accesible, los saldos chicos o la menor cantidad de ubicaciones) y entrega el recorrido ordenado. También se puede ver la ruta en 3D. |
 | **Mapa de racks** | Vista frontal de cada rack, con una columna por posición y un piso por altura. |
 | **Ubicaciones** | Crea de una vez todas las ubicaciones de un rack e imprime sus etiquetas QR. |
 | **Fotos** | Cada ubicación puede tener una foto. Se reduce automáticamente y se le quitan los datos GPS. |
@@ -21,6 +22,18 @@ escanea códigos QR o de barras y muestra la bodega en **3D**.
 
 Las ubicaciones tienen un código como `BOD2-R4-N-3` (Bodega 2, Rack 4, Posición N, Altura 3),
 que es lo que va dentro del QR de la etiqueta.
+
+### Mismo producto en varias ubicaciones
+
+Cada ubicación guarda su propia cantidad y la fecha en que entró el producto. Ingresar en una
+ubicación donde ya está el mismo código, color y talla suma las cantidades; ingresar en otra crea
+un registro aparte. Al mover una parte, la fecha de entrada viaja con la mercadería.
+
+### Bodegas
+
+Las bodegas se definen en `js/config.js` (`BODEGAS`): hoy BOD.1, BOD.2, BOD.3, BOD.4 y BOD.8.
+Si alguien escribe "bod 2" o solo "2", se guarda como "BOD.2". Cada bodega puede tener un
+**nombre** que solo se muestra en pantalla; el código de las etiquetas no cambia.
 
 ## Probarla en 1 minuto (modo local)
 

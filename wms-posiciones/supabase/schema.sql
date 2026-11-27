@@ -53,9 +53,11 @@ create table if not exists public.stock (
   cajas        integer,
   unidades     integer,
   nota         text not null default '',
+  created_at   timestamptz not null default now(),  -- cuándo entró a esta ubicación (para sacar lo más antiguo)
   updated_at   timestamptz not null default now(),
   updated_by   text not null default ''
 );
+alter table public.stock add column if not exists created_at timestamptz not null default now();
 create index if not exists stock_codigo_idx on public.stock (codigo);
 create index if not exists stock_ubicacion_idx on public.stock (ubicacion_id);
 
@@ -144,6 +146,10 @@ create or replace function public.wms_sellar_stock() returns trigger
 language plpgsql as $$
 begin
   new.updated_at := now();
+  -- La fecha de entrada nunca puede quedar en el futuro; al actualizar solo puede ir hacia atrás
+  -- (cuando se junta con mercadería más antigua). Todo cambio queda en la auditoría.
+  if tg_op = 'INSERT' then new.created_at := least(coalesce(new.created_at, now()), now());
+  else new.created_at := least(old.created_at, coalesce(new.created_at, old.created_at)); end if;
   if public.wms_email() <> '' then new.updated_by := public.wms_email(); end if;
   return new;
 end $$;

@@ -11,4 +11,13 @@ window.WMS_CONFIG = {
   SUPABASE_ANON_KEY: "",
   // Minutos sin uso antes de cerrar la sesión (modo en línea).
   CIERRE_INACTIVIDAD_MIN: 30,
+  // Bodegas de la empresa. "codigo" es lo que va en las etiquetas (no cambiarlo después
+  // de imprimirlas); "nombre" es opcional y solo se muestra en pantalla.
+  BODEGAS: [
+    { codigo: "BOD.1", nombre: "" },
+    { codigo: "BOD.2", nombre: "" },
+    { codigo: "BOD.3", nombre: "" },
+    { codigo: "BOD.4", nombre: "" },   // ← nombre pendiente
+    { codigo: "BOD.8", nombre: "" },
+  ],
 };

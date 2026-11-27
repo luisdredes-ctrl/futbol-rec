@@ -50,6 +50,7 @@
       <div class="nav-sec">Operación</div>
       <button data-view="ingresar" data-role="operador"><svg><use href="#i-in"/></svg>Ingresar</button>
       <button data-view="mover" data-role="operador"><svg><use href="#i-move"/></svg>Mover</button>
+      <button data-view="despachar" data-role="operador"><svg><use href="#i-out"/></svg>Despachar</button>
       <div class="nav-sec">Bodega</div>
       <button data-view="mapa"><svg><use href="#i-grid"/></svg>Mapa de racks</button>
       <button data-view="ubicaciones"><svg><use href="#i-rack"/></svg>Ubicaciones</button>
@@ -102,6 +103,7 @@
         <div class="dash">
           <div class="panel"><div class="panel-h"><h2>Ocupación por rack</h2><a href="#mapa" class="link">Ver mapa</a></div><div id="d-racks" class="bars"></div></div>
           <div class="panel"><div class="panel-h"><h2>Últimos movimientos</h2><a href="#historial" class="link">Ver todo</a></div><div id="d-movs" class="feed"></div></div>
+          <div class="panel span2" id="p-consol" hidden><div class="panel-h"><h2>Para consolidar</h2><span class="hint">Productos repartidos con saldos chicos: júntalos y libera ubicaciones</span></div><div id="d-consol" class="feed"></div></div>
         </div>
       </section>
 
@@ -192,6 +194,31 @@
             <div id="mv-msg" class="note" hidden></div>
             <div class="row"><button class="btn primary" type="submit" id="mv-go" disabled>Confirmar movimiento</button></div>
           </form>
+        </div>
+      </section>
+
+      <!-- DESPACHAR -->
+      <section id="v-despachar" class="view">
+        <div class="panel">
+          <h2>Despachar un producto</h2>
+          <p class="sub">Si el producto está en varias ubicaciones, la app calcula de cuáles sacar según la regla que elijas y te da el recorrido ordenado por rack y posición.</p>
+          <div class="grid-form">
+            <div class="field"><label for="dp-codigo">Código</label>
+              <div class="inline"><input id="dp-codigo" autocomplete="off" maxlength="64"><button class="btn small" type="button" data-scan-into="dp-codigo" aria-label="Escanear código"><svg><use href="#i-scan"/></svg></button></div></div>
+            <div class="field"><label for="dp-variante">Color / talla</label><select id="dp-variante" disabled></select></div>
+            <div class="field"><label for="dp-cant">Cantidad</label><input id="dp-cant" type="number" min="1" inputmode="numeric"></div>
+            <div class="field"><label for="dp-unidad">En</label><select id="dp-unidad"><option value="unidades">Unidades</option><option value="cajas">Cajas</option></select></div>
+            <div class="field"><label for="dp-regla">Sacar primero</label><select id="dp-regla">
+              <option value="antiguo">Lo más antiguo</option>
+              <option value="accesible">Lo más accesible (abajo)</option>
+              <option value="saldos">Los saldos chicos (libera ubicaciones)</option>
+              <option value="menos">Menos ubicaciones posibles</option>
+            </select></div>
+            <div class="field"><label for="dp-pedido">Pedido / motivo</label><input id="dp-pedido" maxlength="500" placeholder="ej. Pedido 1234" autocomplete="off"></div>
+          </div>
+          <div id="dp-plan" class="stack"></div>
+          <div id="dp-msg" class="note" hidden></div>
+          <div class="row"><button class="btn primary" id="dp-go" type="button" disabled>Confirmar despacho</button><button class="btn" id="dp-3d" type="button" disabled><svg><use href="#i-3d"/></svg>Ver ruta en 3D</button></div>
         </div>
       </section>
 
